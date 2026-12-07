@@ -20,7 +20,7 @@ export function LyricHud() {
   const isLineOnly = snap.timestampType === 'line'
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
+    <div className="pointer-events-none absolute inset-x-0 bottom-32 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-36">
       {snap.acquisitionStatus === 'LOADING' ? (
         <p className="rounded-full border border-star-glow/25 bg-void-black/70 px-5 py-2 text-sm text-star-glow">
           {snap.acquisitionMessage}
@@ -44,9 +44,11 @@ export function LyricHud() {
             {snap.acquisitionMessage}
           </p>
           {line ? (
-            <p className="font-serif text-2xl leading-snug text-stellar-white/90 md:text-4xl">{line.text}</p>
+            <p className="font-sans text-2xl font-semibold leading-snug tracking-tight text-stellar-white/90 md:text-4xl">
+              {line.text}
+            </p>
           ) : (
-            <p className="font-serif text-xl text-stellar-white/60 italic capitalize">
+            <p className="font-sans text-lg font-medium tracking-wide text-stellar-white/55 capitalize">
               {snap.status === 'ended' ? 'Track complete' : section ? section.kind : 'Instrumental'}
             </p>
           )}
@@ -63,11 +65,14 @@ export function LyricHud() {
           {'Open Music to start a demo, import audio from YouTube, or load local audio.'}
         </p>
       ) : isWordLevel && activeWord ? (
-        <p className="font-serif text-3xl leading-snug text-star-glow [text-shadow:0_0_20px_rgba(143,200,255,0.85)] md:text-5xl">
+        <p
+          key={activeWord.id}
+          className="lv-word-pop font-sans text-4xl font-bold tracking-tight text-stellar-white [text-shadow:0_0_24px_rgba(143,200,255,0.55)] md:text-6xl"
+        >
           {activeWord.text}
         </p>
       ) : (
-        <p className="font-serif text-2xl text-stellar-white/70 italic capitalize">
+        <p className="font-sans text-xl font-medium tracking-wide text-stellar-white/55 capitalize">
           {snap.status === 'ended'
             ? 'Constellation complete'
             : section

@@ -16,12 +16,12 @@ export const STATE_GLOW = 1
 export const STATE_HALO = 2
 export const STATE_SETTLED = 3
 
-const APPEAR_SECONDS = 0.35
-const HALO_ATTACK = 0.08
-const HALO_RELEASE = 0.25
-const SETTLE_SECONDS = 10
-const SETTLE_LABEL = 0.62
-const SETTLE_GLOW = 0.44
+const APPEAR_SECONDS = 0.14
+const HALO_ATTACK = 0.06
+const HALO_RELEASE = 0.32
+const SETTLE_SECONDS = 4.5
+const SETTLE_LABEL = 0.5
+const SETTLE_GLOW = 0.38
 
 export function smoothstep(edge0: number, edge1: number, value: number): number {
   const t = Math.min(Math.max((value - edge0) / (edge1 - edge0), 0), 1)

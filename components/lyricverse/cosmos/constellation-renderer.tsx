@@ -13,7 +13,7 @@ import { SupernovaSystem } from './fx/supernova'
 import { LABEL_FRAGMENT, LABEL_VERTEX, LINE_FRAGMENT, LINE_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from './shaders'
 import type { CosmosSettings, GestureState } from './types'
 
-const STAR_BASE_SIZE = 0.52
+const STAR_BASE_SIZE = 0.62
 const STAR_HIT_SCALE = 0.72
 const MORPH_RATE = 2.6
 const LINE_FADE_RATE = 3

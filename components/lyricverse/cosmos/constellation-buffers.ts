@@ -7,8 +7,8 @@ import { WORD_STATE_STRIDE } from '@/lib/lyricverse/constellation/word-state'
 import { sectionAt } from '@/lib/lyricverse/song'
 import type { ConstellationMode, Song } from '@/lib/lyricverse/types'
 
-export const LABEL_FONT_FAMILY = '"Space Grotesk", sans-serif'
-const LABEL_HEIGHT = 0.42
+export const LABEL_FONT_FAMILY = '"Plus Jakarta Sans", sans-serif'
+const LABEL_HEIGHT = 0.34
 const RIPPLE_CAPACITY = 14
 
 export interface EdgeBuffers {

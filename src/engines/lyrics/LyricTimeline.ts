@@ -4,14 +4,14 @@ import type { ConstellationMode, LyricWord, Song } from './types'
 export const CONSTELLATION_MODES: ConstellationMode[] = ['sequential', 'organic', 'wave', 'galaxy']
 
 const EDGE_THRESHOLD: Record<ConstellationMode, number> = {
-  sequential: 2.1,
-  organic: 2.6,
-  wave: 2.0,
-  galaxy: 2.3,
+  sequential: 2.5,
+  organic: 2.9,
+  wave: 2.4,
+  galaxy: 2.6,
 }
 
 const NEIGHBOUR_WINDOW = 90
-const NEIGHBOURS_PER_WORD = 2
+const NEIGHBOURS_PER_WORD = 3
 const MIN_WORD_SEPARATION = 0.95
 
 export interface ConstellationLayout {

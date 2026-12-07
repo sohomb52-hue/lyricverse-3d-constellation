@@ -42,7 +42,7 @@ export function CosmosCanvas() {
       if (!cancelled) setFontsReady(true)
     }, 1200)
     document.fonts
-      ?.load(`500 56px ${LABEL_FONT_FAMILY}`)
+      ?.load(`500 62px ${LABEL_FONT_FAMILY}`)
       .catch(() => undefined)
       .then(() => {
         if (!cancelled) setFontsReady(true)

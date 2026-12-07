@@ -1,7 +1,7 @@
-export const ATLAS_CELL_HEIGHT = 84
+export const ATLAS_CELL_HEIGHT = 96
 const ATLAS_WIDTH = 2048
-const FONT_PX = 56
-const CELL_PADDING = 14
+const FONT_PX = 62
+const CELL_PADDING = 16
 
 export interface AtlasCell {
   u0: number

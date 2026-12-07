@@ -1,4 +1,4 @@
-/** Stars are billboarded in view space so their size stays constant on screen. */
+/** Stars are billboarded in view space with a 4-point starburst and halo ring on active words. */
 export const STAR_VERTEX = /* glsl */ `
   attribute vec4 aState;
   attribute vec3 aColor;
@@ -6,31 +6,47 @@ export const STAR_VERTEX = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vColor;
   varying float vIntensity;
+  varying float vHalo;
 
   void main() {
     vUv = uv;
     vColor = aColor;
-    vIntensity = aState.y + aState.z * 0.85;
-    float size = uScale * (0.35 + aState.y * 0.9 + aState.z * 0.45);
+    vHalo = aState.z;
+    vIntensity = aState.y + aState.z * 0.95;
+    float size = uScale * (0.28 + aState.y * 0.42 + aState.z * 1.45);
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     center.xy += position.xy * size * 2.0;
     gl_Position = projectionMatrix * center;
   }
 `
 
+
 export const STAR_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vColor;
   varying float vIntensity;
+  varying float vHalo;
 
   void main() {
-    float d = length(vUv - 0.5) * 2.0;
-    float core = exp(-d * d * 22.0);
-    float halo = exp(-d * 3.4) * 0.5;
-    float alpha = (core + halo) * vIntensity;
+    vec2 p = (vUv - 0.5) * 2.0;
+    float d = length(p);
+    if (d > 1.0) discard;
+
+    float core = exp(-d * d * 48.0);
+    float glow = exp(-d * 4.2) * 0.42;
+
+    float rayX = exp(-abs(p.y) * 28.0) * exp(-abs(p.x) * 2.8);
+    float rayY = exp(-abs(p.x) * 28.0) * exp(-abs(p.y) * 2.8);
+    float starburst = (rayX + rayY) * vHalo * 0.95;
+
+    float ring = exp(-pow((d - 0.42) * 16.0, 2.0)) * vHalo * 0.85;
+
+    float alpha = (core + glow) * vIntensity + starburst + ring;
     if (alpha < 0.004) discard;
-    vec3 color = mix(vColor, vec3(1.0), core * 0.65);
-    gl_FragColor = vec4(color, alpha);
+
+    float whiteMix = clamp(core * 0.78 + starburst * 0.85 + ring * 0.55, 0.0, 1.0);
+    vec3 color = mix(vColor, vec3(1.0), whiteMix);
+    gl_FragColor = vec4(color, min(alpha, 1.0));
   }
 `
 
@@ -77,7 +93,7 @@ export const STARFIELD_FRAGMENT = /* glsl */ `
   }
 `
 
-/** Word labels sample one cell of the packed atlas, so every word is its own quad. */
+/** Word labels sit cleanly beneath their star node and brighten during active playback. */
 export const LABEL_VERTEX = /* glsl */ `
   attribute vec4 aCell;
   attribute vec2 aSize;
@@ -87,13 +103,17 @@ export const LABEL_VERTEX = /* glsl */ `
   varying vec2 vAtlasUv;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vHalo;
 
   void main() {
     vAtlasUv = mix(aCell.xy, aCell.zw, uv);
     vColor = aColor;
-    vAlpha = aState.x * uLabels;
+    vHalo = aState.z;
+    float activeLift = mix(0.72, 1.0, clamp(aState.z, 0.0, 1.0));
+    vAlpha = aState.x * uLabels * activeLift;
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    center.xy += position.xy * aSize;
+    center.y -= 0.22 + aState.z * 0.1;
+    center.xy += position.xy * aSize * (0.96 + aState.z * 0.2);
     gl_Position = projectionMatrix * center;
   }
 `
@@ -103,12 +123,14 @@ export const LABEL_FRAGMENT = /* glsl */ `
   varying vec2 vAtlasUv;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vHalo;
 
   void main() {
     vec4 glyph = texture2D(uAtlas, vAtlasUv);
     float alpha = glyph.a * vAlpha;
     if (alpha < 0.01) discard;
-    gl_FragColor = vec4(mix(vColor, vec3(1.0), 0.45), alpha);
+    vec3 tint = mix(vColor, vec3(1.0), 0.55 + vHalo * 0.4);
+    gl_FragColor = vec4(tint, alpha);
   }
 `
 
@@ -126,12 +148,12 @@ export const LINE_VERTEX = /* glsl */ `
 
   void main() {
     float age = uTime - aStart;
-    float appear = smoothstep(0.0, 0.55, age);
-    float settle = smoothstep(0.0, 12.0, age);
-    float base = mix(0.55, 0.24, settle);
-    float travel = clamp(age / 1.15, 0.0, 1.0);
-    float pulse = exp(-pow((aAlong - travel) * 10.0, 2.0))
-      * (1.0 - smoothstep(1.15, 1.95, age))
+    float appear = smoothstep(0.0, 0.25, age);
+    float settle = smoothstep(0.0, 8.0, age);
+    float base = mix(0.62, 0.32, settle);
+    float travel = clamp(age / 0.9, 0.0, 1.0);
+    float pulse = exp(-pow((aAlong - travel) * 11.0, 2.0))
+      * (1.0 - smoothstep(0.9, 1.6, age))
       * step(0.0, age);
     vAlpha = uOpacity * appear * (base + pulse * 0.95);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
