@@ -22,7 +22,9 @@ export function LyricHud() {
     <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
       {song.words.length === 0 ? (
         <p className="max-w-md text-sm text-muted-foreground">
-          {'Open Music to start a song. Timed lyrics light up one star per word.'}
+          {playback.kind === 'youtube'
+            ? 'This video has no timed lyrics. Add LRC lyrics in Music to light them up.'
+            : 'Open Music to start a song. Timed lyrics light up one star per word.'}
         </p>
       ) : line ? (
         <p className="max-w-3xl font-serif text-3xl leading-snug text-balance text-stellar-white md:text-5xl">
