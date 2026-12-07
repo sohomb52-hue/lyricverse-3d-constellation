@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, type ReactNode } from 'react'
+import { useAuth } from '@/components/lyricverse/auth/auth-context'
 import { MODES } from '@/lib/lyricverse/constellation/layout'
 import { MODE_LABELS, PALETTES, THEME_IDS } from '@/lib/lyricverse/constellation/palettes'
 import { setVolume } from '@/lib/lyricverse/session'
@@ -38,6 +39,7 @@ const SELECT =
 
 export function SettingsSheet() {
   const ui = useUiState()
+  const { user, signingIn, authError, signInWithGoogle, signOut } = useAuth()
   if (!ui.settingsOpen) return null
 
   const close = () => void updateUi({ settingsOpen: false })
@@ -46,6 +48,42 @@ export function SettingsSheet() {
   return (
     <SheetFrame title="Settings" onClose={close}>
       <div className="flex flex-col gap-8">
+        <Group legend="Account">
+          {!user ? (
+            <div className="flex flex-col gap-3 rounded-xl border border-star-glow/15 bg-void-black/40 p-4">
+              <p className="text-sm leading-relaxed text-stellar-white/70">
+                {'Sign in with Google to remember your constellation settings across sessions.'}
+              </p>
+              {authError && (
+                <p role="alert" className="text-sm text-red-300">
+                  {authError}
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center justify-center rounded-full bg-stellar-white px-5 py-2.5 text-sm font-medium text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-50"
+              >
+                {signingIn ? 'Signing in...' : 'Sign in with Google'}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-star-glow/15 bg-void-black/40 p-4">
+              <p className="min-w-0 truncate text-sm text-stellar-white/85">
+                {user.email || user.displayName}
+              </p>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="shrink-0 rounded-full border border-star-glow/30 px-4 py-1.5 text-xs font-medium text-stellar-white transition hover:border-star-glow hover:bg-star-glow/10 focus-visible:outline-2 focus-visible:outline-star-glow"
+              >
+                {'Sign out'}
+              </button>
+            </div>
+          )}
+        </Group>
+
         <Group legend="Constellation mode">
           <div className="grid grid-cols-2 gap-2">
             {MODES.map((mode) => (

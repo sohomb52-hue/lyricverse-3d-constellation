@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from 'next'
-import { Analytics } from '@vercel/analytics/next'
 import { Cormorant_Garamond, Inter, Space_Grotesk } from 'next/font/google'
 import './globals.css'
+
+const Analytics = () => null
 
 const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-space-grotesk', display: 'swap' })
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' })
