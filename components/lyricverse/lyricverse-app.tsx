@@ -1,11 +1,15 @@
 'use client'
 
+import { useEffect } from 'react'
 import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
+import { DEMO_DURATION, DEMO_SONG } from '@/lib/lyricverse/demo-song'
+import { prefetchDemoTrack } from '@/lib/lyricverse/playback/demo-track'
 import { usePlaybackState, useUiState } from '@/lib/lyricverse/state'
 import { cn } from '@/lib/utils'
 import { CosmosCanvas } from './cosmos/cosmos-canvas'
 import { VoidIntro } from './intro/void-intro'
 import { LyricHud } from './hud/lyric-hud'
+import { SyncDebugPanel } from './hud/sync-debug-panel'
 import { PlayerControls } from './controls/player-controls'
 import { MediaSheet } from './sheets/media-sheet'
 import { SettingsSheet } from './sheets/settings-sheet'
@@ -15,6 +19,10 @@ const MEDIA_HOST_ID = 'lyricverse-media-host'
 export function LyricverseApp() {
   const ui = useUiState()
   const palette = PALETTES[ui.theme]
+
+  useEffect(() => {
+    prefetchDemoTrack(DEMO_SONG, DEMO_DURATION)
+  }, [])
 
   return (
     <main className="relative h-dvh w-full overflow-hidden" style={{ backgroundColor: palette.backdrop }}>
@@ -32,6 +40,7 @@ function Experience() {
     <>
       <CosmosCanvas />
       <LyricHud />
+      {process.env.NODE_ENV !== 'production' && <SyncDebugPanel />}
       <PlayerControls />
       <MediaSheet />
       <SettingsSheet />

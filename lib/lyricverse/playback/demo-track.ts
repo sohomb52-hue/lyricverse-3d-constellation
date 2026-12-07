@@ -31,6 +31,11 @@ export function renderDemoTrack(song: Song, duration: number): Promise<AudioBuff
   return renderedTrack
 }
 
+/** Starts the offline render early so pressing Play does not wait on synthesis. */
+export function prefetchDemoTrack(song: Song, duration: number) {
+  void renderDemoTrack(song, duration).catch(() => undefined)
+}
+
 async function renderWithOfflineContext(song: Song, duration: number) {
   const context = new OfflineAudioContext(2, Math.ceil(duration * SAMPLE_RATE), SAMPLE_RATE)
   arrange(context, song, duration)

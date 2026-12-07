@@ -15,10 +15,12 @@ export function useActivityVisibility(timeoutMs: number, pinned: boolean) {
 
   useEffect(() => {
     window.addEventListener('pointermove', wake)
+    window.addEventListener('pointerdown', wake)
     window.addEventListener('keydown', wake)
     wake()
     return () => {
       window.removeEventListener('pointermove', wake)
+      window.removeEventListener('pointerdown', wake)
       window.removeEventListener('keydown', wake)
       if (timer.current) clearTimeout(timer.current)
     }
