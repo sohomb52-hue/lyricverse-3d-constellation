@@ -26,7 +26,7 @@ export function SheetFrame({
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center md:justify-end">
-      <div aria-hidden="true" className="absolute inset-0 bg-void-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div aria-hidden="true" className="absolute inset-0 bg-void-black/45" onClick={onClose} />
       <section
         ref={panelRef}
         tabIndex={-1}

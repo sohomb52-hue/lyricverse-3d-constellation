@@ -26,6 +26,13 @@ function LyricverseShell() {
   const ui = useUiState()
   const palette = PALETTES[ui.theme]
 
+  useEffect(() => {
+    console.log('[LYRICVERSE] LyricverseShell phase state:', {
+      phase: ui.phase,
+      sheetOpen: ui.sheetOpen,
+    })
+  }, [ui.phase, ui.sheetOpen])
+
   return (
     <main className="relative h-dvh w-full overflow-hidden" style={{ backgroundColor: palette.backdrop }}>
       {ui.phase === 'intro' ? <VoidIntro /> : <Experience />}

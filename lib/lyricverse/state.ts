@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import useSWR, { mutate } from 'swr'
+import { createEmptySong } from '@/src/engines/lyrics/LyricParser'
 import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
 import type { SynchronizerSnapshot } from '@/src/engines/lyrics/types'
-import { createEmptySong } from '@/src/engines/lyrics/LyricParser'
 import type { ConstellationMode, EffectSettings, QualitySetting, Song, ThemeId } from './types'
 
 export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'
@@ -70,6 +69,32 @@ export const DEFAULT_UI: UiState = {
   animationIntensity: 1,
 }
 
+function createStore<T>(initialValue: T) {
+  let value = initialValue
+  const listeners = new Set<() => void>()
+  return {
+    getSnapshot: () => value,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    set: (next: T | ((prev: T) => T)) => {
+      value = typeof next === 'function' ? (next as (prev: T) => T)(value) : next
+      for (const listener of listeners) {
+        listener()
+      }
+      return value
+    },
+  }
+}
+
+const EMPTY_SONG = createEmptySong()
+const uiStore = createStore<UiState>(DEFAULT_UI)
+const songStore = createStore<Song>(EMPTY_SONG)
+const focusStore = createStore<FocusedWord | null>(null)
+
 const subscribeSync = (listener: () => void) => lyricSynchronizer.subscribe(listener)
 const getSnapshotSync = () => lyricSynchronizer.getSnapshot()
 
@@ -77,9 +102,8 @@ export function useSynchronizerSnapshot(): SynchronizerSnapshot {
   return useSyncExternalStore(subscribeSync, getSnapshotSync, getSnapshotSync)
 }
 
-export function useUiState() {
-  const { data = DEFAULT_UI } = useSWR<UiState>(UI_KEY, null, { fallbackData: DEFAULT_UI })
-  return data
+export function useUiState(): UiState {
+  return useSyncExternalStore(uiStore.subscribe, uiStore.getSnapshot, () => DEFAULT_UI)
 }
 
 export function usePlaybackState(): PlaybackState {
@@ -97,44 +121,34 @@ export function usePlaybackState(): PlaybackState {
   }
 }
 
-const EMPTY_SONG = createEmptySong()
-
-export function useSong() {
-  const { data = EMPTY_SONG } = useSWR<Song>(SONG_KEY, null, { fallbackData: EMPTY_SONG })
-  return data
+export function useSong(): Song {
+  return useSyncExternalStore(songStore.subscribe, songStore.getSnapshot, () => EMPTY_SONG)
 }
 
 export function updateUi(patch: Partial<UiState>) {
   if (patch.mode) {
     lyricSynchronizer.setMode(patch.mode)
   }
-  return mutate<UiState>(
-    UI_KEY,
-    (previous) => ({ ...(previous ?? DEFAULT_UI), ...patch }),
-    { revalidate: false },
-  )
+  return Promise.resolve(uiStore.set((previous) => ({ ...previous, ...patch })))
 }
 
 export function updateEffects(patch: Partial<EffectSettings>) {
-  return mutate<UiState>(
-    UI_KEY,
-    (previous) => {
-      const current = previous ?? DEFAULT_UI
-      return { ...current, effects: { ...current.effects, ...patch } }
-    },
-    { revalidate: false },
+  return Promise.resolve(
+    uiStore.set((previous) => ({
+      ...previous,
+      effects: { ...previous.effects, ...patch },
+    })),
   )
 }
 
 export function setSong(song: Song) {
-  return mutate<Song>(SONG_KEY, song, { revalidate: false })
+  return Promise.resolve(songStore.set(song))
 }
 
-export function useFocusedWord() {
-  const { data = null } = useSWR<FocusedWord | null>(FOCUS_KEY, null, { fallbackData: null })
-  return data
+export function useFocusedWord(): FocusedWord | null {
+  return useSyncExternalStore(focusStore.subscribe, focusStore.getSnapshot, () => null)
 }
 
 export function setFocusedWord(word: FocusedWord | null) {
-  return mutate<FocusedWord | null>(FOCUS_KEY, word, { revalidate: false })
+  return Promise.resolve(focusStore.set(word))
 }

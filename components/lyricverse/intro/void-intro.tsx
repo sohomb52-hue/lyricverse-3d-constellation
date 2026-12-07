@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { initializeCosmosScene } from '@/lib/lyricverse/cosmos-init'
 import { updateUi, useUiState } from '@/lib/lyricverse/state'
 import { cn } from '@/lib/utils'
 import { useReducedMotion } from '../hooks/use-reduced-motion'
@@ -12,7 +13,6 @@ const TITLE = 'LYRICVERSE'
 const TITLE_WEIGHT = 700
 const PARTICLE_TARGET = 1100
 const BACKGROUND_STARS = 260
-const SCATTER_MS = 1700
 
 interface Particle {
   tx: number
@@ -23,8 +23,6 @@ interface Particle {
   size: number
   twinkle: number
   glow: boolean
-  scatterX: number
-  scatterY: number
 }
 
 interface BackgroundStar {
@@ -38,8 +36,17 @@ export function VoidIntro() {
   const ui = useUiState()
   const reduceMotion = useReducedMotion(ui.reduceMotion)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const dissolveAt = useRef<number | null>(null)
+  const enterButtonRef = useRef<HTMLButtonElement>(null)
+  const enteredRef = useRef(false)
   const [leaving, setLeaving] = useState(false)
+
+  useEffect(() => {
+    console.log('[LYRICVERSE] VoidIntro mounted; Enter the universe listener attached', {
+      hasButtonElement: Boolean(enterButtonRef.current),
+      phase: ui.phase,
+      reduceMotion,
+    })
+  }, [ui.phase, reduceMotion])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -58,6 +65,7 @@ export function VoidIntro() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       width = window.innerWidth
       height = window.innerHeight
+      if (width <= 0 || height <= 0) return
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -66,10 +74,8 @@ export function VoidIntro() {
     }
 
     const render = (now: number) => {
+      if (width <= 0 || height <= 0) return
       const time = reduceMotion ? 0 : (now - startedAt) / 1000
-      const dissolve = dissolveAt.current
-      const scatter = dissolve === null ? 0 : clamp01((now - dissolve) / SCATTER_MS)
-      const scatterEase = easeInCubic(scatter)
 
       context.fillStyle = VOID_BLACK
       context.fillRect(0, 0, width, height)
@@ -77,26 +83,22 @@ export function VoidIntro() {
       drawBackgroundStars(context, stars, time)
 
       for (const particle of particles) {
-        const assemble = reduceMotion ? 1 : easeOutCubic(clamp01((time - particle.delay) / 2.6))
-        const x = particle.sx + (particle.tx - particle.sx) * assemble + particle.scatterX * scatterEase
-        const y = particle.sy + (particle.ty - particle.sy) * assemble + particle.scatterY * scatterEase
+        const assemble = reduceMotion ? 1 : easeOutCubic(clamp01((time - particle.delay) / 2.2))
+        const x = particle.sx + (particle.tx - particle.sx) * assemble
+        const y = particle.sy + (particle.ty - particle.sy) * assemble
         const twinkle = reduceMotion ? 1 : 0.55 + 0.45 * Math.sin(time * 1.7 + particle.twinkle)
-        context.globalAlpha = clamp01(twinkle * assemble * (1 - scatter))
+        context.globalAlpha = clamp01(twinkle * assemble)
         context.fillStyle = particle.glow ? STAR_GLOW : STELLAR_WHITE
         context.beginPath()
         context.arc(x, y, particle.size, 0, Math.PI * 2)
         context.fill()
       }
       context.globalAlpha = 1
-
-      return dissolve !== null && now - dissolve >= SCATTER_MS
     }
 
     const tick = (now: number) => {
-      if (render(now)) {
-        void enterUniverse()
-        return
-      }
+      if (cancelled) return
+      render(now)
       if (!reduceMotion) frame = requestAnimationFrame(tick)
     }
 
@@ -105,14 +107,17 @@ export function VoidIntro() {
       if (reduceMotion) render(performance.now())
     }
 
+    resize()
+    frame = requestAnimationFrame(tick)
+    window.addEventListener('resize', handleResize)
+
     document.fonts
-      .load(`${TITLE_WEIGHT} 96px "Space Grotesk", sans-serif`)
+      ?.load(`${TITLE_WEIGHT} 96px "Space Grotesk", sans-serif`)
       .catch(() => undefined)
       .then(() => {
         if (cancelled) return
         resize()
-        frame = requestAnimationFrame(tick)
-        window.addEventListener('resize', handleResize)
+        if (reduceMotion) render(performance.now())
       })
 
     return () => {
@@ -123,36 +128,47 @@ export function VoidIntro() {
   }, [reduceMotion])
 
   function handleEnter() {
-    if (reduceMotion) {
-      void enterUniverse()
-      return
-    }
-    dissolveAt.current = performance.now()
+    console.log('[LYRICVERSE] "Enter the universe" button clicked', {
+      alreadyEntered: enteredRef.current,
+      leaving,
+      phase: ui.phase,
+      reduceMotion,
+    })
+
+    if (enteredRef.current) return
+    enteredRef.current = true
     setLeaving(true)
+
+    console.log('[LYRICVERSE] Calling initializeCosmosScene("enter-button-click")')
+    initializeCosmosScene('enter-button-click')
+
+    console.log('[LYRICVERSE] Triggering phase transition -> experience')
+    void enterUniverse()
   }
 
   return (
     <div
       className={cn(
-        'absolute inset-0 transition-[transform,opacity] duration-[1700ms] ease-in',
-        leaving && 'scale-[1.35] opacity-0',
+        'absolute inset-0 transition-[transform,opacity] duration-300 ease-out',
+        leaving && 'pointer-events-none scale-105 opacity-0',
       )}
     >
-      <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 size-full" />
+      <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute inset-0 size-full" />
       <h1 className="sr-only">{TITLE}</h1>
-      <div className="absolute inset-x-0 bottom-[14vh] flex flex-col items-center gap-7 px-6 text-center">
+      <div className="relative z-20 flex h-full flex-col items-center justify-end gap-7 px-6 pb-[14vh] text-center">
         <p
           className="lv-rise font-serif text-2xl text-stellar-white/85 italic md:text-3xl"
-          style={{ animationDelay: '2.6s' }}
+          style={{ animationDelay: '0.25s' }}
         >
           {'A universe written in music.'}
         </p>
         <button
+          ref={enterButtonRef}
           type="button"
           onClick={handleEnter}
           disabled={leaving}
-          className="lv-rise rounded-full border border-star-glow/35 px-7 py-3 font-sans text-sm tracking-[0.28em] text-stellar-white uppercase transition hover:border-star-glow hover:shadow-[0_0_32px_rgba(143,200,255,0.35)] focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-60"
-          style={{ animationDelay: '3.2s' }}
+          className="lv-rise pointer-events-auto relative z-20 cursor-pointer rounded-full border border-star-glow/45 bg-void-black/40 px-7 py-3 font-sans text-sm tracking-[0.28em] text-stellar-white uppercase transition hover:border-star-glow hover:bg-star-glow/10 hover:shadow-[0_0_32px_rgba(143,200,255,0.35)] focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-60"
+          style={{ animationDelay: '0.45s' }}
         >
           {'Enter the universe'}
         </button>
@@ -166,7 +182,9 @@ function enterUniverse() {
 }
 
 function buildTitleParticles(width: number, height: number): Particle[] {
+  if (width <= 0 || height <= 0) return []
   const fontSize = Math.min(width * 0.15, height * 0.2, 180)
+  if (fontSize < 8) return []
   const offscreen = document.createElement('canvas')
   offscreen.width = Math.ceil(width)
   offscreen.height = Math.ceil(height)
@@ -186,7 +204,15 @@ function buildTitleParticles(width: number, height: number): Particle[] {
   const regionY = Math.max(0, Math.floor(cy - fontSize * 0.6))
   const regionWidth = Math.min(width - regionX, Math.ceil(textWidth + 8))
   const regionHeight = Math.min(height - regionY, Math.ceil(fontSize * 1.2))
-  const pixels = context.getImageData(regionX, regionY, regionWidth, regionHeight).data
+  if (regionWidth <= 0 || regionHeight <= 0) return []
+
+  let pixels: Uint8ClampedArray
+  try {
+    pixels = context.getImageData(regionX, regionY, regionWidth, regionHeight).data
+  } catch {
+    return []
+  }
+
   const step = Math.max(3, Math.round(Math.sqrt((textWidth * fontSize * 0.72) / PARTICLE_TARGET)))
   const far = Math.max(width, height)
 
@@ -207,8 +233,6 @@ function buildTitleParticles(width: number, height: number): Particle[] {
         size: 0.9 + Math.random() * 1.4,
         twinkle: Math.random() * Math.PI * 2,
         glow: Math.random() < 0.3,
-        scatterX: (tx - cx) * 1.6 + (Math.random() - 0.5) * 120,
-        scatterY: (ty - cy) * 1.6 + (Math.random() - 0.5) * 120,
       })
     }
   }
@@ -257,8 +281,4 @@ function clamp01(value: number) {
 
 function easeOutCubic(t: number) {
   return 1 - (1 - t) ** 3
-}
-
-function easeInCubic(t: number) {
-  return t * t * t
 }

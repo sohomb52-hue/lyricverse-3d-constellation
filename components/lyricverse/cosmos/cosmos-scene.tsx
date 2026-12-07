@@ -20,6 +20,15 @@ const FOCUS_FALLBACK = new THREE.Vector3(0, 0, -2)
 export function CosmosScene({ settings, gesture }: { settings: CosmosSettings; gesture: GestureState }) {
   const { palette, quality, effects, reduceMotion, animationIntensity, model } = settings
 
+  useEffect(() => {
+    console.log('[LYRICVERSE] CosmosScene mounted', {
+      dustStars: quality.dustStars,
+      nebulaLayers: quality.nebulaLayers,
+      effects,
+      hasConstellationModel: Boolean(model),
+    })
+  }, [quality.dustStars, quality.nebulaLayers, effects, model])
+
   return (
     <>
       <color attach="background" args={[palette.backdrop]} />

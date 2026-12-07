@@ -4,7 +4,8 @@ import { Component, useEffect, useMemo, useRef, useState, type PointerEvent, typ
 import { Canvas } from '@react-three/fiber'
 import * as THREE from 'three'
 import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
-import { detectQualityTier, QUALITY_PROFILES, resolveQuality, supportsWebGL } from '@/lib/lyricverse/quality'
+import { detectQualityTier, QUALITY_PROFILES, resolveQuality } from '@/lib/lyricverse/quality'
+import { initializeCosmosScene } from '@/lib/lyricverse/cosmos-init'
 import { useFocusedWord, usePlaybackState, useSong, useUiState } from '@/lib/lyricverse/state'
 import { activeLineIndex } from '@/lib/lyricverse/timeline'
 import { useReducedMotion } from '../hooks/use-reduced-motion'
@@ -33,16 +34,22 @@ export function CosmosCanvas() {
   const cleanupContextRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    setWebgl(supportsWebGL())
+    const init = initializeCosmosScene('cosmos-canvas-mount')
+    console.log('[LYRICVERSE] CosmosCanvas mounted', { webglSupported: init.webglSupported, tier: init.qualityTier })
+    setWebgl(init.webglSupported)
     let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (!cancelled) setFontsReady(true)
+    }, 1200)
     document.fonts
-      .load(`500 56px ${LABEL_FONT_FAMILY}`)
+      ?.load(`500 56px ${LABEL_FONT_FAMILY}`)
       .catch(() => undefined)
       .then(() => {
         if (!cancelled) setFontsReady(true)
       })
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
       cleanupContextRef.current?.()
     }
   }, [])
@@ -142,14 +149,22 @@ export function CosmosCanvas() {
             dpr={[1, quality.pixelRatio]}
             camera={{ position: [0, 0, 15], fov: 48, near: 0.1, far: 240 }}
             gl={{ antialias: quality.pixelRatio >= 1.5, powerPreference: 'high-performance' }}
-            onCreated={({ gl }) => {
+            onCreated={({ gl, scene, camera }) => {
+              console.log('[LYRICVERSE] 3D WebGL Canvas & renderer initialized', {
+                width: gl.domElement.width,
+                height: gl.domElement.height,
+                cameraZ: camera.position.z,
+                sceneObjects: scene.children.length,
+              })
               cleanupContextRef.current?.()
               const canvas = gl.domElement
               const onLost = (e: Event) => {
+                console.warn('[LYRICVERSE] WebGL context lost')
                 e.preventDefault()
                 setContextLost(true)
               }
               const onRestored = () => {
+                console.log('[LYRICVERSE] WebGL context restored')
                 setContextLost(false)
               }
               canvas.addEventListener('webglcontextlost', onLost)
@@ -208,6 +223,10 @@ class CosmosBoundary extends Component<{ children: ReactNode; fallback: ReactNod
 
   static getDerivedStateFromError() {
     return { failed: true }
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('[LYRICVERSE] CosmosBoundary caught 3D scene error:', error)
   }
 
   render() {
