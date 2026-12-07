@@ -1,68 +1,15 @@
-import { DEMO_DURATION, DEMO_SONG } from './demo-song'
-import { LrcParseError, parseLrc } from './lrc'
-import { emptySong } from './song'
+import { LrcParseError, createEmptySong, parseLrc } from '@/src/engines/lyrics/LyricParser'
+import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
+import { DEMO_SONGS } from './demo-song'
+import { createAudioFileSource } from './playback/audio-file-source'
 import { createDemoSource } from './playback/demo-source'
-import { playbackClock } from './playback/clock'
 import type { PlaybackSource } from './playback/types'
-import { createYouTubeSource, parseYouTubeVideoId } from './playback/youtube-source'
-import {
-  DEFAULT_PLAYBACK,
-  setSong,
-  updatePlayback,
-  updateUi,
-  type PlaybackState,
-} from './state'
+import { setFocusedWord, setSong, updateUi } from './state'
 import type { Song } from './types'
 
-const SNAPSHOT_INTERVAL_MS = 250
-const MEDIA_HOST_ID = 'lyricverse-media-host'
-
 let source: PlaybackSource | null = null
-let ticker: ReturnType<typeof setInterval> | null = null
-let pending = false
-let lastSnapshot = ''
-let lastError: string | null = null
-
+let activeDemoIndex = 0
 let volumeLevel = 0.9
-
-function currentStatus(): PlaybackState['status'] {
-  if (!source) return 'idle'
-  if (pending) return 'loading'
-  if (lastError) return 'error'
-  return source.isPlaying() ? 'playing' : 'paused'
-}
-
-function snapshot(): PlaybackState {
-  const duration = source?.duration() ?? null
-  const time = source ? Math.min(source.getTime(), duration ?? Infinity) : 0
-  return {
-    status: currentStatus(),
-    time: Math.round(time * 100) / 100,
-    duration,
-    title: source?.title ?? '',
-    kind: source?.kind ?? null,
-    error: lastError,
-  }
-}
-
-function publish() {
-  const next = snapshot()
-  const serialised = JSON.stringify(next)
-  if (serialised === lastSnapshot) return
-  lastSnapshot = serialised
-  void updatePlayback(next)
-}
-
-function startTicker() {
-  if (ticker) return
-  ticker = setInterval(publish, SNAPSHOT_INTERVAL_MS)
-}
-
-function stopTicker() {
-  if (!ticker) return
-  clearInterval(ticker)
-  ticker = null
-}
 
 function messageOf(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
@@ -72,72 +19,133 @@ async function attach(next: PlaybackSource, song: Song) {
   source?.destroy()
   source = next
   next.setVolume?.(volumeLevel)
-  playbackClock.setSource(next)
-  lastError = null
+  next.setPlaybackRate?.(lyricSynchronizer.getPlaybackRate())
+  next.onEnded?.(() => {
+    lyricSynchronizer.setEnded(true)
+  })
+  await setFocusedWord(null)
   await setSong(song)
-  startTicker()
-  publish()
+  lyricSynchronizer.attach(next, song)
 }
 
 async function runPlayback(action: () => Promise<void>) {
-  pending = true
-  publish()
+  lyricSynchronizer.setPending(true)
+  lyricSynchronizer.setError(null)
+  lyricSynchronizer.setEnded(false)
   try {
     await action()
-    lastError = null
   } catch (error) {
-    lastError = messageOf(error, 'Playback could not start.')
+    lyricSynchronizer.setError(messageOf(error, 'Playback could not start.'))
   } finally {
-    pending = false
-    publish()
+    lyricSynchronizer.setPending(false)
+    lyricSynchronizer.syncNow(true)
   }
 }
 
-export async function enterDemo() {
-  await attach(createDemoSource(DEMO_SONG, DEMO_DURATION), DEMO_SONG)
+export async function enterDemo(trackIndex = 0) {
+  const clampedIndex = ((trackIndex % DEMO_SONGS.length) + DEMO_SONGS.length) % DEMO_SONGS.length
+  activeDemoIndex = clampedIndex
+  const song = DEMO_SONGS[clampedIndex]
+  const duration = song.durationSec ?? 98
+  await attach(createDemoSource(song, duration), song)
   await updateUi({ phase: 'experience', sheetOpen: false })
-  await togglePlayback()
+  await runPlayback(() => source!.play())
 }
 
-/**
- * Loads a YouTube video with optional timed lyrics. Returns an error message for
- * the form to show, or null on success. The lyrics are validated before any
- * player is created, so a bad LRC file never leaves a half-loaded video.
- */
-export async function connectYouTube(url: string, lrc: string): Promise<string | null> {
-  const videoId = parseYouTubeVideoId(url)
-  if (!videoId) return 'Paste a valid YouTube link, such as https://youtu.be/VIDEO_ID.'
+export async function selectTrack(trackId: string) {
+  const index = DEMO_SONGS.findIndex((song) => song.id === trackId)
+  if (index >= 0) {
+    await enterDemo(index)
+  }
+}
 
+export async function nextTrack() {
+  await enterDemo(activeDemoIndex + 1)
+}
+
+export async function previousTrack() {
+  await enterDemo(activeDemoIndex - 1)
+}
+
+export async function restartPlayback() {
+  if (!source) {
+    await enterDemo(activeDemoIndex)
+    return
+  }
+  const wasPlaying = source.isPlaying()
+  source.seek(0)
+  lyricSynchronizer.setEnded(false)
+  lyricSynchronizer.syncNow(true)
+  if (!wasPlaying) {
+    await runPlayback(() => source!.play())
+  }
+}
+
+export async function connectLocalAudio(file: File, lrc: string, titleOverride?: string): Promise<string | null> {
   let song: Song
   try {
-    song = lrc.trim() ? parseLrc(lrc) : emptySong()
+    song = lrc.trim()
+      ? parseLrc(lrc, { title: titleOverride?.trim() || file.name.replace(/\.[^.]+$/, '') })
+      : createEmptySong()
   } catch (error) {
     return error instanceof LrcParseError ? error.message : 'These lyrics could not be read.'
   }
 
-  const host = document.getElementById(MEDIA_HOST_ID)
-  if (!host) return 'The player container is not ready. Try again.'
-
-  pending = true
-  publish()
+  lyricSynchronizer.setPending(true)
+  lyricSynchronizer.setError(null)
   try {
-    const next = await createYouTubeSource(videoId, host)
-    await attach(next, song)
+    const next = await createAudioFileSource(file, titleOverride)
+    const duration = next.duration()
+    const finalSong: Song = {
+      ...song,
+      title: next.title,
+      durationSec: duration ?? song.durationSec,
+    }
+    await attach(next, finalSong)
     await updateUi({ phase: 'experience', sheetOpen: false })
+    await runPlayback(() => next.play())
     return null
   } catch (error) {
-    return messageOf(error, 'The video could not be loaded.')
+    const message = messageOf(error, 'This audio file could not be loaded.')
+    lyricSynchronizer.setError(message)
+    return message
   } finally {
-    pending = false
-    publish()
+    lyricSynchronizer.setPending(false)
+    lyricSynchronizer.syncNow(true)
   }
+}
+
+export async function applyTimedLyricsOnly(lrc: string, title?: string): Promise<string | null> {
+  let song: Song
+  try {
+    song = parseLrc(lrc, { title })
+  } catch (error) {
+    return error instanceof LrcParseError ? error.message : 'These lyrics could not be read.'
+  }
+
+  if (!source) {
+    const baseDemo = DEMO_SONGS[activeDemoIndex]
+    const nextSource = createDemoSource(
+      { ...baseDemo, title: song.title || baseDemo.title },
+      baseDemo.durationSec ?? 98,
+    )
+    await attach(nextSource, { ...song, durationSec: baseDemo.durationSec ?? 98 })
+    await updateUi({ phase: 'experience', sheetOpen: false })
+    await runPlayback(() => nextSource.play())
+    return null
+  }
+
+  await setSong(song)
+  lyricSynchronizer.attach(source, song)
+  await updateUi({ phase: 'experience', sheetOpen: false })
+  return null
 }
 
 export function togglePlayback() {
   if (!source) return Promise.resolve()
   if (source.isPlaying()) {
     source.pause()
-    publish()
+    lyricSynchronizer.syncNow(true)
     return Promise.resolve()
   }
   return runPlayback(() => source!.play())
@@ -146,7 +154,8 @@ export function togglePlayback() {
 export function seekTo(seconds: number) {
   if (!source) return
   source.seek(seconds)
-  publish()
+  lyricSynchronizer.setEnded(false)
+  lyricSynchronizer.syncNow(true)
 }
 
 export function setVolume(level: number) {
@@ -155,22 +164,23 @@ export function setVolume(level: number) {
   return updateUi({ volume: volumeLevel })
 }
 
+export function setPlaybackRate(rate: number) {
+  lyricSynchronizer.setPlaybackRate(rate)
+}
+
 export function skipBy(seconds: number) {
   if (!source) return
   seekTo(Math.max(0, source.getTime() + seconds))
 }
 
 export async function exitExperience() {
-  stopTicker()
   source?.destroy()
   source = null
-  pending = false
-  lastError = null
-  playbackClock.setSource(null)
-  lastSnapshot = ''
+  const empty = createEmptySong()
+  lyricSynchronizer.attach(null, empty)
   await Promise.all([
-    setSong(emptySong()),
-    updatePlayback(DEFAULT_PLAYBACK),
+    setFocusedWord(null),
+    setSong(empty),
     updateUi({ phase: 'intro', sheetOpen: false, settingsOpen: false }),
   ])
 }

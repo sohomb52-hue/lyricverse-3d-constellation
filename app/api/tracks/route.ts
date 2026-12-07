@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import { parseYouTubeVideoId } from '@/lib/lyricverse/playback/youtube-source'
 import { createSavedTrack, listSavedTracks } from '@/src/db/library.ts'
 import { getOrCreateUser } from '@/src/db/users.ts'
 import { AuthError, authenticateRequest } from '@/src/lib/auth-server'
@@ -28,20 +27,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
     }
 
-    const youtubeUrl = typeof body.youtubeUrl === 'string' ? body.youtubeUrl.trim() : ''
-    const videoId = parseYouTubeVideoId(youtubeUrl)
-    if (!videoId) {
-      return NextResponse.json({ error: 'Invalid YouTube link' }, { status: 400 })
+    const rawTitle = typeof body.title === 'string' ? body.title.trim() : ''
+    const lrcContent = typeof body.lrcContent === 'string' ? body.lrcContent.slice(0, 100000) : ''
+    const rawUrl = typeof body.youtubeUrl === 'string' ? body.youtubeUrl.trim() : ''
+
+    if (!rawTitle && !lrcContent.trim()) {
+      return NextResponse.json({ error: 'Provide a track title or timed LRC lyrics to save.' }, { status: 400 })
     }
 
-    const rawTitle = typeof body.title === 'string' ? body.title.trim() : ''
-    const title = (rawTitle || `YouTube (${videoId})`).slice(0, 180)
-    const lrcContent = typeof body.lrcContent === 'string' ? body.lrcContent.slice(0, 100000) : ''
+    const title = (rawTitle || 'Custom Constellation').slice(0, 180)
 
     const track = await createSavedTrack(user.uid, user.email, {
       title,
-      youtubeUrl,
-      videoId,
+      youtubeUrl: rawUrl || 'local-audio',
+      videoId: 'local',
       lrcContent,
     })
 

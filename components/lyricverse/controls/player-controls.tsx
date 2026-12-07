@@ -1,8 +1,31 @@
 'use client'
 
 import { useRef, type ReactNode } from 'react'
-import { Eye, EyeOff, ListMusic, Pause, Play, Settings2, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
-import { exitExperience, seekTo, setVolume, togglePlayback } from '@/lib/lyricverse/session'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  ListMusic,
+  Pause,
+  Play,
+  RotateCcw,
+  Settings2,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react'
+import {
+  exitExperience,
+  nextTrack,
+  previousTrack,
+  restartPlayback,
+  seekTo,
+  setVolume,
+  togglePlayback,
+} from '@/lib/lyricverse/session'
 import { updateUi, usePlaybackState, useSong, useUiState } from '@/lib/lyricverse/state'
 import { nextLineStart, previousLineStart } from '@/lib/lyricverse/timeline'
 import { useActivityVisibility } from '../hooks/use-activity-visibility'
@@ -40,7 +63,7 @@ export function PlayerControls() {
         onClick={wake}
         aria-label="Show controls"
         className={cn(
-          'fixed right-5 bottom-5 z-30 grid size-12 place-items-center rounded-full border border-star-glow/25 bg-void-black/70 text-star-glow backdrop-blur-md transition-opacity md:hidden',
+          'fixed right-5 bottom-5 z-30 grid size-12 place-items-center rounded-full border border-star-glow/25 bg-void-black/80 text-star-glow transition-opacity md:hidden',
           visible ? 'pointer-events-none opacity-0' : 'opacity-100',
         )}
       >
@@ -53,12 +76,14 @@ export function PlayerControls() {
           visible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
-        <div className="flex w-full max-w-2xl flex-col gap-3 rounded-3xl border border-white/10 bg-void-black/60 px-4 py-3 shadow-2xl backdrop-blur-md md:px-6">
+        <div className="flex w-full max-w-2xl flex-col gap-3 rounded-3xl border border-white/10 bg-void-black/80 px-4 py-3 shadow-2xl md:px-6">
           <div className="flex items-center justify-between gap-3 text-xs text-stellar-white/70">
             <p className="flex min-w-0 items-baseline gap-2">
               <span className="truncate text-stellar-white">{playback.title || 'No source playing'}</span>
               {playback.kind && (
-                <span className="shrink-0 text-star-glow/80">{playback.kind === 'demo' ? 'Original demo' : 'YouTube'}</span>
+                <span className="shrink-0 text-star-glow/80">
+                  {playback.kind === 'demo' ? 'Built-in demo' : 'Local audio'}
+                </span>
               )}
             </p>
             <p className="shrink-0 tabular-nums">
@@ -74,7 +99,7 @@ export function PlayerControls() {
             type="range"
             min={0}
             max={playback.duration ?? 0}
-            step={0.1}
+            step={0.05}
             value={Math.min(playback.time, playback.duration ?? 0)}
             disabled={!hasSource || !playback.duration}
             onChange={(event) => void seekTo(Number(event.target.value))}
@@ -82,11 +107,19 @@ export function PlayerControls() {
           />
 
           <div className="flex items-center justify-between gap-2">
-            <ControlButton label="Music sources" onClick={() => void updateUi({ sheetOpen: true })}>
-              <ListMusic />
-            </ControlButton>
+            <div className="flex items-center gap-1">
+              <ControlButton label="Music sources" onClick={() => void updateUi({ sheetOpen: true })}>
+                <ListMusic />
+              </ControlButton>
+              <ControlButton label="Restart track" disabled={!hasSource} onClick={() => void restartPlayback()}>
+                <RotateCcw />
+              </ControlButton>
+            </div>
 
-            <div className="flex items-center gap-1 md:gap-2">
+            <div className="flex items-center gap-1 md:gap-1.5">
+              <ControlButton label="Previous track" onClick={() => void previousTrack()}>
+                <ChevronLeft />
+              </ControlButton>
               <ControlButton
                 label="Previous line"
                 disabled={!hasSource}
@@ -101,7 +134,11 @@ export function PlayerControls() {
                 onClick={() => void togglePlayback()}
                 className="grid size-12 place-items-center rounded-full bg-stellar-white text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-40"
               >
-                {isPlaying ? <Pause className="size-5 fill-current" aria-hidden="true" /> : <Play className="size-5 fill-current" aria-hidden="true" />}
+                {isPlaying ? (
+                  <Pause className="size-5 fill-current" aria-hidden="true" />
+                ) : (
+                  <Play className="size-5 fill-current" aria-hidden="true" />
+                )}
               </button>
               <ControlButton
                 label="Next line"
@@ -112,9 +149,12 @@ export function PlayerControls() {
               >
                 <SkipForward />
               </ControlButton>
+              <ControlButton label="Next track" onClick={() => void nextTrack()}>
+                <ChevronRight />
+              </ControlButton>
             </div>
 
-            <div className="flex items-center gap-1 md:gap-2">
+            <div className="flex items-center gap-1 md:gap-1.5">
               <input
                 type="range"
                 aria-label="Volume"

@@ -1,18 +1,17 @@
 'use client'
 
-import { Component, useEffect, useMemo, useState, type ReactNode, type PointerEvent, type WheelEvent } from 'react'
+import { Component, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
 import { Canvas } from '@react-three/fiber'
 import * as THREE from 'three'
 import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
 import { detectQualityTier, QUALITY_PROFILES, resolveQuality, supportsWebGL } from '@/lib/lyricverse/quality'
-import { usePlaybackState, useFocusedWord, useSong, useUiState } from '@/lib/lyricverse/state'
+import { useFocusedWord, usePlaybackState, useSong, useUiState } from '@/lib/lyricverse/state'
 import { activeLineIndex } from '@/lib/lyricverse/timeline'
 import { useReducedMotion } from '../hooks/use-reduced-motion'
 import { createConstellationModel, disposeConstellationModel, LABEL_FONT_FAMILY } from './constellation-buffers'
 import { CosmosScene } from './cosmos-scene'
 import { createGestureState, type CosmosSettings, type GestureState } from './types'
 
-// The custom shaders consume palette hex values directly, so colours must not be converted to linear space.
 THREE.ColorManagement.enabled = false
 
 const MAX_ZOOM = 6
@@ -27,9 +26,11 @@ export function CosmosCanvas() {
   const palette = PALETTES[ui.theme]
   const quality = useQualityProfile(ui.quality)
   const [webgl, setWebgl] = useState<boolean | null>(null)
+  const [contextLost, setContextLost] = useState(false)
   const [fontsReady, setFontsReady] = useState(false)
   const [gesture] = useState<GestureState>(createGestureState)
   const [pointers] = useState(() => new Map<number, { x: number; y: number }>())
+  const cleanupContextRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     setWebgl(supportsWebGL())
@@ -42,6 +43,7 @@ export function CosmosCanvas() {
       })
     return () => {
       cancelled = true
+      cleanupContextRef.current?.()
     }
   }, [])
 
@@ -50,9 +52,12 @@ export function CosmosCanvas() {
     [fontsReady, song],
   )
 
-  useEffect(() => () => {
-    if (model) disposeConstellationModel(model)
-  }, [model])
+  useEffect(
+    () => () => {
+      if (model) disposeConstellationModel(model)
+    },
+    [model],
+  )
 
   const settings = useMemo<CosmosSettings>(
     () => ({
@@ -68,7 +73,19 @@ export function CosmosCanvas() {
       animationIntensity: ui.animationIntensity,
       focused,
     }),
-    [song, model, ui.mode, ui.effects, ui.lyricsVisible, ui.cameraIntensity, ui.animationIntensity, palette, quality, reduceMotion, focused],
+    [
+      song,
+      model,
+      ui.mode,
+      ui.effects,
+      ui.lyricsVisible,
+      ui.cameraIntensity,
+      ui.animationIntensity,
+      palette,
+      quality,
+      reduceMotion,
+      focused,
+    ],
   )
 
   function handleWheel(event: WheelEvent<HTMLDivElement>) {
@@ -89,7 +106,11 @@ export function CosmosCanvas() {
       const before = distance(first, second)
       pointers.set(event.pointerId, current)
       const [nextFirst, nextSecond] = [...pointers.values()]
-      gesture.zoomTarget = clamp(gesture.zoomTarget + (before - distance(nextFirst, nextSecond)) * 0.02, MIN_ZOOM, MAX_ZOOM)
+      gesture.zoomTarget = clamp(
+        gesture.zoomTarget + (before - distance(nextFirst, nextSecond)) * 0.02,
+        MIN_ZOOM,
+        MAX_ZOOM,
+      )
       return
     }
 
@@ -114,13 +135,30 @@ export function CosmosCanvas() {
       onPointerCancel={releasePointer}
       onPointerLeave={releasePointer}
     >
-      {webgl === false && <LyricFallback />}
-      {webgl === true && (
-        <CosmosBoundary fallback={<LyricFallback />}>
+      {(webgl === false || contextLost) && <LyricFallback contextLost={contextLost} />}
+      {webgl === true && !contextLost && (
+        <CosmosBoundary fallback={<LyricFallback contextLost={false} />}>
           <Canvas
             dpr={[1, quality.pixelRatio]}
-            camera={{ position: [0, 0, 15], fov: 48, near: 0.1, far: 220 }}
+            camera={{ position: [0, 0, 15], fov: 48, near: 0.1, far: 240 }}
             gl={{ antialias: quality.pixelRatio >= 1.5, powerPreference: 'high-performance' }}
+            onCreated={({ gl }) => {
+              cleanupContextRef.current?.()
+              const canvas = gl.domElement
+              const onLost = (e: Event) => {
+                e.preventDefault()
+                setContextLost(true)
+              }
+              const onRestored = () => {
+                setContextLost(false)
+              }
+              canvas.addEventListener('webglcontextlost', onLost)
+              canvas.addEventListener('webglcontextrestored', onRestored)
+              cleanupContextRef.current = () => {
+                canvas.removeEventListener('webglcontextlost', onLost)
+                canvas.removeEventListener('webglcontextrestored', onRestored)
+              }
+            }}
           >
             <CosmosScene settings={settings} gesture={gesture} />
           </Canvas>
@@ -134,7 +172,7 @@ function useQualityProfile(setting: Parameters<typeof resolveQuality>[0]) {
   return useMemo(() => QUALITY_PROFILES[resolveQuality(setting, detectQualityTier())], [setting])
 }
 
-function LyricFallback() {
+function LyricFallback({ contextLost }: { contextLost: boolean }) {
   const song = useSong()
   const playback = usePlaybackState()
   const active = activeLineIndex(song, playback.time)
@@ -142,7 +180,9 @@ function LyricFallback() {
   return (
     <div className="absolute inset-0 overflow-y-auto px-6 pt-28 pb-44">
       <p className="mx-auto mb-8 max-w-xl text-center text-sm text-muted-foreground">
-        {'The 3D constellation is unavailable on this device, so the lyrics appear as text.'}
+        {contextLost
+          ? 'The 3D WebGL context was interrupted and will resume automatically when available.'
+          : 'The 3D constellation is unavailable on this device, so the lyrics appear as text.'}
       </p>
       {song.lines.length === 0 ? (
         <p className="text-center text-muted-foreground">{'No timed lyrics are loaded yet.'}</p>

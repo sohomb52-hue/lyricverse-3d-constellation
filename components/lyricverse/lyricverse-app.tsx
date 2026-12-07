@@ -3,8 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
 import { setVolume } from '@/lib/lyricverse/session'
-import { updateUi, usePlaybackState, useUiState } from '@/lib/lyricverse/state'
-import { cn } from '@/lib/utils'
+import { updateUi, useUiState, type UiState } from '@/lib/lyricverse/state'
 import { AuthProvider, useAuth } from './auth/auth-context'
 import { CosmosCanvas } from './cosmos/cosmos-canvas'
 import { VoidIntro } from './intro/void-intro'
@@ -12,8 +11,7 @@ import { LyricHud } from './hud/lyric-hud'
 import { PlayerControls } from './controls/player-controls'
 import { MediaSheet } from './sheets/media-sheet'
 import { SettingsSheet } from './sheets/settings-sheet'
-
-const MEDIA_HOST_ID = 'lyricverse-media-host'
+import { SyncDebugPanel } from './debug/sync-debug-panel'
 
 export function LyricverseApp() {
   return (
@@ -61,11 +59,11 @@ function PreferencesSync() {
         if (!res.ok || !active) return
         const data = (await res.json()) as {
           preferences?: {
-            mode: typeof ui.mode
-            theme: typeof ui.theme
-            quality: typeof ui.quality
+            mode: UiState['mode']
+            theme: UiState['theme']
+            quality: UiState['quality']
             lyricsVisible: boolean
-            effects: typeof ui.effects
+            effects: UiState['effects']
             volume: number
             cameraIntensity: number
             animationIntensity: number
@@ -94,7 +92,7 @@ function PreferencesSync() {
     return () => {
       active = false
     }
-  }, [user, getToken, ui])
+  }, [user, getToken])
 
   useEffect(() => {
     if (!user || hydratedUidRef.current !== user.uid) return
@@ -154,24 +152,7 @@ function Experience() {
       <PlayerControls />
       <MediaSheet />
       <SettingsSheet />
-      <MediaHost />
+      <SyncDebugPanel />
     </>
-  )
-}
-
-/** Stable container the YouTube adapter mounts into, so the player survives React re-renders. */
-function MediaHost() {
-  const playback = usePlaybackState()
-  const showingVideo = playback.kind === 'youtube'
-
-  return (
-    <div
-      id={MEDIA_HOST_ID}
-      className={cn(
-        showingVideo
-          ? 'fixed right-4 bottom-28 z-20 aspect-video w-72 overflow-hidden rounded-xl border border-white/10 shadow-2xl [&_iframe]:size-full'
-          : 'sr-only',
-      )}
-    />
   )
 }

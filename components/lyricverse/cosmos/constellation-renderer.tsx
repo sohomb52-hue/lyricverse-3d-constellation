@@ -5,7 +5,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MODES } from '@/lib/lyricverse/constellation/layout'
 import { sampleWord, STATE_GLOW, STATE_HALO, WORD_STATE_STRIDE } from '@/lib/lyricverse/constellation/word-state'
-import { playbackClock } from '@/lib/lyricverse/playback/clock'
+import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
 import { setFocusedWord } from '@/lib/lyricverse/state'
 import type { ConstellationMode } from '@/lib/lyricverse/types'
 import type { ConstellationModel, EdgeBuffers } from './constellation-buffers'
@@ -13,15 +13,15 @@ import { SupernovaSystem } from './fx/supernova'
 import { LABEL_FRAGMENT, LABEL_VERTEX, LINE_FRAGMENT, LINE_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from './shaders'
 import type { CosmosSettings, GestureState } from './types'
 
-const STAR_BASE_SIZE = 0.5
-const STAR_HIT_SCALE = 0.7
+const STAR_BASE_SIZE = 0.52
+const STAR_HIT_SCALE = 0.72
 const MORPH_RATE = 2.6
 const LINE_FADE_RATE = 3
 const FOCUS_HIGHLIGHT_SECONDS = 3
 const FOCUS_ZOOM = -1.6
 const RIPPLE_LIFE = 2.6
 
-interface DirectorProps {
+interface RendererProps {
   model: ConstellationModel
   settings: CosmosSettings
   gesture: GestureState
@@ -45,7 +45,7 @@ interface ConstellationObjects {
   dispose: () => void
 }
 
-export function ConstellationDirector({ model, settings, gesture }: DirectorProps) {
+export function ConstellationRenderer({ model, settings, gesture }: RendererProps) {
   const supernovaParticles = settings.quality.supernovaParticles
   const objects = useMemo(() => buildObjects(model, supernovaParticles), [model, supernovaParticles])
   const scratch = useMemo(createScratch, [])
@@ -54,7 +54,7 @@ export function ConstellationDirector({ model, settings, gesture }: DirectorProp
 
   useFrame((_, delta) => {
     const { song, mode, palette, reduceMotion, effects, animationIntensity, labelsVisible, focused } = settings
-    const time = playbackClock.getTime()
+    const time = lyricSynchronizer.getTime()
     const dt = Math.min(delta, 0.05)
     const { positions, displaced, states, colors, inChorus, wordCount: count } = model
     const amplitude = animationIntensity * (reduceMotion ? 0.3 : 1)
@@ -86,6 +86,7 @@ export function ConstellationDirector({ model, settings, gesture }: DirectorProp
     const spin = mode === 'galaxy' ? time * 0.05 : 0
     const cos = Math.cos(spin)
     const sin = Math.sin(spin)
+
     for (let i = 0; i < count; i++) {
       const o = i * 3
       const tx = targets[o] * cos + targets[o + 2] * sin
@@ -153,7 +154,7 @@ export function ConstellationDirector({ model, settings, gesture }: DirectorProp
     const word = settings.song.words[index]
     if (!word) return
     gesture.zoomTarget = FOCUS_ZOOM
-    void setFocusedWord({ index, text: word.text, pickedAt: playbackClock.getTime() })
+    void setFocusedWord({ index, text: word.text, pickedAt: lyricSynchronizer.getTime() })
   }
 
   return (
@@ -186,6 +187,7 @@ function buildObjects(model: ConstellationModel, supernovaParticles: number): Co
   })
   const stars = new THREE.InstancedMesh(starGeometry, starMaterial, count)
   stars.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  stars.frustumCulled = false
   stars.renderOrder = 1
 
   const labelGeometry = new THREE.PlaneGeometry(1, 1)
@@ -205,6 +207,7 @@ function buildObjects(model: ConstellationModel, supernovaParticles: number): Co
   })
   const labels = new THREE.InstancedMesh(labelGeometry, labelMaterial, count)
   labels.instanceMatrix = stars.instanceMatrix
+  labels.frustumCulled = false
   labels.renderOrder = 2
 
   const lines = {} as Record<ConstellationMode, LineHandle>

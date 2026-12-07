@@ -11,10 +11,12 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
   let playing = false
   let gain: GainNode | null = null
   let volume = 0.9
+  let playbackRate = 1
+  let endedHandler: (() => void) | null = null
 
   const getTime = () => {
     if (!playing || !context) return offset
-    return Math.min(duration, offset + context.currentTime - startedAt)
+    return Math.min(duration, offset + (context.currentTime - startedAt) * playbackRate)
   }
 
   const detachNode = () => {
@@ -23,7 +25,7 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
     try {
       node.stop()
     } catch {
-      // The node already ended; nothing left to stop.
+      // Already stopped.
     }
     node.disconnect()
     node = null
@@ -51,12 +53,14 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
 
     const source = context.createBufferSource()
     source.buffer = buffer
+    source.playbackRate.value = playbackRate
     source.connect(gain)
     source.onended = () => {
       if (node !== source) return
       offset = duration
       node = null
       playing = false
+      endedHandler?.()
     }
     source.start(0, offset)
     startedAt = context.currentTime
@@ -72,6 +76,7 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
   }
 
   const destroy = () => {
+    endedHandler = null
     pause()
     void context?.close()
     context = null
@@ -84,6 +89,16 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
     if (gain) gain.gain.value = volume
   }
 
+  const setPlaybackRate = (next: number) => {
+    const clamped = Math.min(Math.max(next, 0.5), 2)
+    if (playing && context) {
+      offset = getTime()
+      startedAt = context.currentTime
+    }
+    playbackRate = clamped
+    if (node) node.playbackRate.value = clamped
+  }
+
   return {
     kind: 'demo',
     title: song.title,
@@ -94,6 +109,10 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
     pause,
     seek,
     setVolume,
+    setPlaybackRate,
+    onEnded: (handler) => {
+      endedHandler = handler
+    },
     destroy,
   }
 }

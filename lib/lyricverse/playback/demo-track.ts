@@ -1,34 +1,42 @@
-import { sectionAt } from '../song'
+import { sectionAtTime } from '@/src/engines/lyrics/LyricTimeline'
 import type { Song } from '../types'
 
 const SAMPLE_RATE = 44100
-const BPM = 84
-const BEAT = 60 / BPM
-const BAR = BEAT * 4
 const MASTER_GAIN = 0.32
 
-/** Original harmonic loop (Am7, Fmaj7, C, G) expressed as MIDI note numbers. */
-const CHORDS: number[][] = [
+const CHORDS_TRACK_1: number[][] = [
   [57, 60, 64, 67],
   [53, 57, 60, 64],
   [48, 55, 60, 64],
   [55, 59, 62, 65],
 ]
 
+const CHORDS_TRACK_2: number[][] = [
+  [52, 59, 62, 66],
+  [48, 55, 59, 64],
+  [55, 59, 62, 67],
+  [50, 57, 62, 66],
+]
+
 const midiToHz = (note: number) => 440 * Math.pow(2, (note - 69) / 12)
 
-let renderedTrack: Promise<AudioBuffer> | null = null
+const renderedTracks = new Map<string, Promise<AudioBuffer>>()
 
 /**
- * Renders the built-in demo track offline so playback can seek and pause
- * precisely. The arrangement is synthesised from scratch: no samples are used.
+ * Renders an original built-in Web Audio arrangement offline for deterministic
+ * pause, resume, and seek accuracy. Zero external samples or APIs are used.
  */
 export function renderDemoTrack(song: Song, duration: number): Promise<AudioBuffer> {
-  renderedTrack ??= renderWithOfflineContext(song, duration).catch((error: unknown) => {
-    renderedTrack = null
+  const key = `${song.id}:${duration}`
+  const existing = renderedTracks.get(key)
+  if (existing) return existing
+
+  const promise = renderWithOfflineContext(song, duration).catch((error: unknown) => {
+    renderedTracks.delete(key)
     throw error
   })
-  return renderedTrack
+  renderedTracks.set(key, promise)
+  return promise
 }
 
 async function renderWithOfflineContext(song: Song, duration: number) {
@@ -38,6 +46,12 @@ async function renderWithOfflineContext(song: Song, duration: number) {
 }
 
 function arrange(context: BaseAudioContext, song: Song, duration: number) {
+  const isSecondTrack = song.id === 'demo-aether-drift'
+  const bpm = isSecondTrack ? 76 : 84
+  const beat = 60 / bpm
+  const barLength = beat * 4
+  const chords = isSecondTrack ? CHORDS_TRACK_2 : CHORDS_TRACK_1
+
   const master = context.createGain()
   master.gain.setValueAtTime(MASTER_GAIN, 0)
   master.gain.setValueAtTime(MASTER_GAIN, Math.max(0, duration - 3))
@@ -45,12 +59,12 @@ function arrange(context: BaseAudioContext, song: Song, duration: number) {
   master.connect(context.destination)
 
   const noise = createNoiseBuffer(context)
-  const bars = Math.ceil(duration / BAR)
+  const bars = Math.ceil(duration / barLength)
 
   for (let bar = 0; bar < bars; bar++) {
-    const time = bar * BAR
-    const section = sectionAt(song, time)?.kind ?? 'intro'
-    scheduleBar({ context, out: master, noise, bar, time, section })
+    const time = bar * barLength
+    const section = sectionAtTime(song, time)?.kind ?? 'intro'
+    scheduleBar({ context, out: master, noise, bar, time, beat, barLength, chords, section, isSecondTrack })
   }
 }
 
@@ -60,30 +74,64 @@ interface BarContext {
   noise: AudioBuffer
   bar: number
   time: number
+  beat: number
+  barLength: number
+  chords: number[][]
   section: string
+  isSecondTrack: boolean
 }
 
-function scheduleBar({ context, out, noise, bar, time, section }: BarContext) {
-  const chord = CHORDS[bar % CHORDS.length]
+function scheduleBar({
+  context,
+  out,
+  noise,
+  bar,
+  time,
+  beat,
+  barLength,
+  chords,
+  section,
+  isSecondTrack,
+}: BarContext) {
+  const chord = chords[bar % chords.length]
   const isChorus = section === 'chorus'
   const isBridge = section === 'bridge'
   const isVerse = section === 'verse'
 
-  const padCutoff = isChorus ? 1900 : 900
+  const padCutoff = isChorus ? 1900 : 950
   for (const note of chord) {
-    pad(context, out, midiToHz(note), time, BAR + 0.25, 0.06, padCutoff)
+    pad(context, out, midiToHz(note), time, barLength + 0.25, isSecondTrack ? 0.055 : 0.06, padCutoff)
+  }
+
+  if (isSecondTrack) {
+    bell(context, out, midiToHz(chord[0] + 12), time, 0.055)
+    if (isVerse || isChorus) {
+      const pattern = [0, 2, 1, 3, 2, 1]
+      for (let step = 0; step < 6; step++) {
+        const note = chord[pattern[step % pattern.length]] + 12
+        pluck(context, out, midiToHz(note), time + step * (barLength / 6), isChorus ? 0.055 : 0.032)
+      }
+    }
+    if (isChorus) {
+      kick(context, out, time, 0.7)
+      kick(context, out, time + 2 * beat, 0.65)
+      for (let eighth = 0; eighth < 8; eighth++) {
+        hat(context, out, noise, time + eighth * (beat / 2), eighth % 2 === 0 ? 0.7 : 0.35)
+      }
+    }
+    return
   }
 
   if (isChorus) {
-    for (let beat = 0; beat < 4; beat++) {
-      kick(context, out, time + beat * BEAT, 1)
+    for (let b = 0; b < 4; b++) {
+      kick(context, out, time + b * beat, 1)
     }
     for (let eighth = 0; eighth < 8; eighth++) {
-      hat(context, out, noise, time + eighth * (BEAT / 2), eighth % 2 === 0 ? 1 : 0.55)
+      hat(context, out, noise, time + eighth * (beat / 2), eighth % 2 === 0 ? 1 : 0.55)
     }
   } else if (isVerse) {
     kick(context, out, time, 0.5)
-    kick(context, out, time + 2 * BEAT, 0.5)
+    kick(context, out, time + 2 * beat, 0.5)
   }
 
   if (isChorus || isBridge) {
@@ -91,13 +139,13 @@ function scheduleBar({ context, out, noise, bar, time, section }: BarContext) {
     const pattern = [0, 1, 2, 1]
     for (let eighth = 0; eighth < 8; eighth++) {
       const note = chord[pattern[eighth % pattern.length]] + 12 + octave
-      pluck(context, out, midiToHz(note), time + eighth * (BEAT / 2), isChorus ? 0.05 : 0.035)
+      pluck(context, out, midiToHz(note), time + eighth * (beat / 2), isChorus ? 0.05 : 0.035)
     }
   }
 
   if (isBridge) {
     bell(context, out, midiToHz(chord[0] + 24), time, 0.07)
-    bell(context, out, midiToHz(chord[2] + 12), time + 2 * BEAT, 0.05)
+    bell(context, out, midiToHz(chord[2] + 12), time + 2 * beat, 0.05)
   }
 }
 

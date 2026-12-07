@@ -5,9 +5,9 @@ import { useFrame, useThree } from '@react-three/fiber'
 import gsap from 'gsap'
 import * as THREE from 'three'
 import { MODE_CAMERA_DISTANCE } from '@/lib/lyricverse/constellation/palettes'
-import { playbackClock } from '@/lib/lyricverse/playback/clock'
-import { Aurora, Dust, FloatingObjects, Nebula, ShootingStars } from './atmosphere'
-import { ConstellationDirector } from './constellation-director'
+import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
+import { Aurora, FloatingObjects, LightWaves, Nebula, ShootingStars, Starfield } from './atmosphere'
+import { ConstellationRenderer } from './constellation-renderer'
 import { cameraMomentAt } from './camera-path'
 import type { ConstellationModel } from './constellation-buffers'
 import type { CosmosSettings, GestureState } from './types'
@@ -23,20 +23,28 @@ export function CosmosScene({ settings, gesture }: { settings: CosmosSettings; g
   return (
     <>
       <color attach="background" args={[palette.backdrop]} />
+      <fogExp2 attach="fog" args={[palette.backdrop, 0.011]} />
       <ambientLight intensity={0.45} />
+      <hemisphereLight args={[palette.accent, palette.backdrop, 0.55]} />
       <directionalLight position={[6, 8, 5]} intensity={1.1} color={palette.accent} />
 
       <CameraRig settings={settings} gesture={gesture} />
 
-      <Dust count={quality.dustStars} palette={palette} />
+      <Starfield
+        count={quality.dustStars}
+        palette={palette}
+        reduceMotion={reduceMotion}
+        pixelRatio={quality.pixelRatio}
+      />
       {effects.nebula && <Nebula palette={palette} layers={quality.nebulaLayers} intensity={animationIntensity} />}
+      {effects.nebula && !reduceMotion && <LightWaves palette={palette} intensity={animationIntensity} />}
       {effects.aurora && <Aurora palette={palette} intensity={animationIntensity} />}
       {effects.floatingObjects && <FloatingObjects palette={palette} glass={quality.glassSpheres} />}
       {effects.shootingStars && (
         <ShootingStars palette={palette} capacity={quality.shootingStars} enabled={!reduceMotion} />
       )}
 
-      {model && <ConstellationDirector model={model} settings={settings} gesture={gesture} />}
+      {model && <ConstellationRenderer model={model} settings={settings} gesture={gesture} />}
     </>
   )
 }
@@ -51,16 +59,17 @@ function CameraRig({ settings, gesture }: { settings: CosmosSettings; gesture: G
   const focusTarget = useRef(new THREE.Vector3())
 
   useEffect(() => {
-    const dolly = gsap.fromTo(entrance.current, { value: 1 }, { value: 0, duration: 5, ease: 'power3.out' })
+    const dolly = gsap.fromTo(entrance.current, { value: 1 }, { value: 0, duration: 4.2, ease: 'power3.out' })
     return () => {
       dolly.kill()
     }
   }, [])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const { song, model, mode, reduceMotion, cameraIntensity } = settings
     const dt = Math.min(delta, 0.05)
-    const time = playbackClock.getTime()
+    const time = lyricSynchronizer.getTime()
+    const elapsed = state.clock.elapsedTime
     const motion = reduceMotion ? 0.3 : 1
     const intensity = cameraIntensity * motion
     const moment = cameraMomentAt(song, time)
@@ -78,14 +87,17 @@ function CameraRig({ settings, gesture }: { settings: CosmosSettings; gesture: G
       focusTarget.current.copy(FOCUS_FALLBACK)
     }
 
-    const orbitAngle = time * (reduceMotion ? 0.035 : 0.11)
-    const orbit = moment.orbit * motion
+    // Continuous subtle space drift even when playback is paused, amplified during instrumental orbit.
+    const orbitAngle = elapsed * (reduceMotion ? 0.03 : 0.11)
+    const orbit = Math.max(moment.orbit, 0.14) * motion
     const driftX =
       Math.sin(orbitAngle) * ORBIT_RADIUS_X * orbit +
       pointer.x * 0.9 * cameraIntensity * motion +
       gesture.dragX
     const driftY =
-      Math.cos(orbitAngle * 0.7) * ORBIT_RADIUS_Y * orbit + pointer.y * 0.5 * cameraIntensity * motion + gesture.dragY
+      Math.cos(orbitAngle * 0.7) * ORBIT_RADIUS_Y * orbit +
+      pointer.y * 0.5 * cameraIntensity * motion +
+      gesture.dragY
     const distance =
       MODE_CAMERA_DISTANCE[mode] +
       moment.distance * intensity +

@@ -1,22 +1,18 @@
+import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
 import type { PlaybackSource } from './types'
-
-/**
- * Imperative playback time shared with the render loop. It is read every frame,
- * so it deliberately lives outside React state; UI reads coarse snapshots instead.
- */
-let activeSource: PlaybackSource | null = null
 
 export const playbackClock = {
   setSource(source: PlaybackSource | null) {
-    activeSource = source
+    // Source attachment is coordinated by lyricSynchronizer; kept for compatibility.
+    void source
   },
   getSource() {
-    return activeSource
+    return lyricSynchronizer.getSource()
   },
   getTime() {
-    return activeSource?.getTime() ?? 0
+    return lyricSynchronizer.getTime()
   },
   isPlaying() {
-    return activeSource?.isPlaying() ?? false
+    return lyricSynchronizer.isPlaying()
   },
 }

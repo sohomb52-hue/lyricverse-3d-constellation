@@ -10,7 +10,7 @@ export const STAR_VERTEX = /* glsl */ `
   void main() {
     vUv = uv;
     vColor = aColor;
-    vIntensity = aState.y + aState.z * 0.8;
+    vIntensity = aState.y + aState.z * 0.85;
     float size = uScale * (0.35 + aState.y * 0.9 + aState.z * 0.45);
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     center.xy += position.xy * size * 2.0;
@@ -30,6 +30,49 @@ export const STAR_FRAGMENT = /* glsl */ `
     float alpha = (core + halo) * vIntensity;
     if (alpha < 0.004) discard;
     vec3 color = mix(vColor, vec3(1.0), core * 0.65);
+    gl_FragColor = vec4(color, alpha);
+  }
+`
+
+/** Distant multi-layer twinkling background stars with independent subtle drift. */
+export const STARFIELD_VERTEX = /* glsl */ `
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute vec3 aTint;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uMotion;
+  varying float vTwinkle;
+  varying vec3 vTint;
+
+  void main() {
+    vTint = aTint;
+    vec3 pos = position;
+    pos.x += sin(uTime * 0.04 * aSpeed + aPhase) * 0.65 * uMotion;
+    pos.y += cos(uTime * 0.03 * aSpeed + aPhase * 1.3) * 0.45 * uMotion;
+
+    float wave = 0.5 + 0.5 * sin(uTime * (0.9 + aSpeed * 0.7) * uMotion + aPhase);
+    vTwinkle = 0.35 + 0.65 * (wave * wave);
+
+    vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+    float dist = max(-mvPosition.z, 1.0);
+    gl_PointSize = clamp((aSize * uPixelRatio * 48.0) / dist, 1.0, 14.0);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`
+
+export const STARFIELD_FRAGMENT = /* glsl */ `
+  varying float vTwinkle;
+  varying vec3 vTint;
+
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    if (d > 1.0) discard;
+    float core = exp(-d * d * 10.0);
+    float glow = exp(-d * 3.2) * 0.38;
+    float alpha = (core + glow) * vTwinkle;
+    vec3 color = mix(vTint, vec3(1.0), core * 0.55);
     gl_FragColor = vec4(color, alpha);
   }
 `
@@ -72,7 +115,7 @@ export const LABEL_FRAGMENT = /* glsl */ `
 /**
  * Constellation lines are a pure function of the clock: each edge appears when its
  * newer word starts, carries one light pulse toward that word, then settles to a
- * dim base. Seeking therefore restores the exact line state without bookkeeping.
+ * visible base. Seeking therefore restores the exact line state without bookkeeping.
  */
 export const LINE_VERTEX = /* glsl */ `
   attribute float aStart;
@@ -83,14 +126,14 @@ export const LINE_VERTEX = /* glsl */ `
 
   void main() {
     float age = uTime - aStart;
-    float appear = smoothstep(0.0, 0.6, age);
+    float appear = smoothstep(0.0, 0.55, age);
     float settle = smoothstep(0.0, 12.0, age);
-    float base = mix(0.5, 0.18, settle);
-    float travel = clamp(age / 1.2, 0.0, 1.0);
+    float base = mix(0.55, 0.24, settle);
+    float travel = clamp(age / 1.15, 0.0, 1.0);
     float pulse = exp(-pow((aAlong - travel) * 10.0, 2.0))
-      * (1.0 - smoothstep(1.2, 2.0, age))
+      * (1.0 - smoothstep(1.15, 1.95, age))
       * step(0.0, age);
-    vAlpha = uOpacity * appear * (base + pulse * 0.9);
+    vAlpha = uOpacity * appear * (base + pulse * 0.95);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
@@ -151,7 +194,7 @@ export const NEBULA_FRAGMENT = /* glsl */ `
 
   void main() {
     vec2 p = (vUv - 0.5) * vec2(3.0, 2.0) + uSeed;
-    float t = uTime * 0.02;
+    float t = uTime * 0.022;
     float n = fbm(p + vec2(t, -t * 0.6));
     float m = fbm(p * 1.7 - vec2(t * 0.7, 0.0) + n * 1.4);
     vec3 color = mix(uA, uB, smoothstep(0.2, 0.8, m));
@@ -188,5 +231,22 @@ export const AURORA_FRAGMENT = /* glsl */ `
     float shimmer = 0.6 + 0.4 * sin(vUv.x * 18.0 + uTime * 0.9 + vUv.y * 6.0);
     vec3 color = mix(uA, uB, clamp(vUv.x + 0.15 * sin(uTime * 0.3), 0.0, 1.0));
     gl_FragColor = vec4(color, band * shimmer * uOpacity);
+  }
+`
+
+/** Slow expanding ambient light waves drifting across the cosmic backdrop. */
+export const LIGHT_WAVE_FRAGMENT = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 centered = (vUv - 0.5) * 2.0;
+    float r = length(centered);
+    float wave = sin(r * 14.0 - uTime * 1.1) * 0.5 + 0.5;
+    float ring = pow(wave, 5.0);
+    float mask = smoothstep(1.0, 0.15, r) * smoothstep(0.04, 0.25, r);
+    gl_FragColor = vec4(uColor, ring * mask * uOpacity);
   }
 `

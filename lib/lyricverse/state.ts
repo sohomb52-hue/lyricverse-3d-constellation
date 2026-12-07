@@ -1,16 +1,22 @@
+import { useSyncExternalStore } from 'react'
 import useSWR, { mutate } from 'swr'
-import { emptySong } from './song'
+import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
+import type { SynchronizerSnapshot } from '@/src/engines/lyrics/types'
+import { createEmptySong } from '@/src/engines/lyrics/LyricParser'
 import type { ConstellationMode, EffectSettings, QualitySetting, Song, ThemeId } from './types'
 
-export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error'
+export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'
 
 export interface PlaybackState {
   status: PlaybackStatus
   time: number
   duration: number | null
   title: string
-  kind: 'demo' | 'youtube' | null
+  kind: 'demo' | 'audio' | null
   error: string | null
+  playbackRate: number
+  activeTrackId: string
+  currentWordIndex: number
 }
 
 export interface UiState {
@@ -24,23 +30,18 @@ export interface UiState {
   sheetOpen: boolean
   settingsOpen: boolean
   effects: EffectSettings
-  /** 0 = muted, 1 = full. Applied to whichever source is active. */
   volume: number
-  /** Scales how far the camera travels between lyric moments. */
   cameraIntensity: number
-  /** Scales the amplitude of ripples, pulses and cosmic effects. */
   animationIntensity: number
 }
 
 export const UI_KEY = 'lyricverse:ui'
-export const PLAYBACK_KEY = 'lyricverse:playback'
 export const SONG_KEY = 'lyricverse:song'
 export const FOCUS_KEY = 'lyricverse:focus'
 
 export interface FocusedWord {
   index: number
   text: string
-  /** Playback time when the star was clicked; the highlight fades from here. */
   pickedAt: number
 }
 
@@ -69,13 +70,11 @@ export const DEFAULT_UI: UiState = {
   animationIntensity: 1,
 }
 
-export const DEFAULT_PLAYBACK: PlaybackState = {
-  status: 'idle',
-  time: 0,
-  duration: null,
-  title: '',
-  kind: null,
-  error: null,
+const subscribeSync = (listener: () => void) => lyricSynchronizer.subscribe(listener)
+const getSnapshotSync = () => lyricSynchronizer.getSnapshot()
+
+export function useSynchronizerSnapshot(): SynchronizerSnapshot {
+  return useSyncExternalStore(subscribeSync, getSnapshotSync, getSnapshotSync)
 }
 
 export function useUiState() {
@@ -83,12 +82,22 @@ export function useUiState() {
   return data
 }
 
-export function usePlaybackState() {
-  const { data = DEFAULT_PLAYBACK } = useSWR<PlaybackState>(PLAYBACK_KEY, null, { fallbackData: DEFAULT_PLAYBACK })
-  return data
+export function usePlaybackState(): PlaybackState {
+  const snap = useSynchronizerSnapshot()
+  return {
+    status: snap.status,
+    time: snap.currentTime,
+    duration: snap.duration,
+    title: snap.activeTrackTitle,
+    kind: snap.activeKind,
+    error: snap.error,
+    playbackRate: snap.playbackRate,
+    activeTrackId: snap.activeTrackId,
+    currentWordIndex: snap.currentWordIndex,
+  }
 }
 
-const EMPTY_SONG = emptySong()
+const EMPTY_SONG = createEmptySong()
 
 export function useSong() {
   const { data = EMPTY_SONG } = useSWR<Song>(SONG_KEY, null, { fallbackData: EMPTY_SONG })
@@ -96,6 +105,9 @@ export function useSong() {
 }
 
 export function updateUi(patch: Partial<UiState>) {
+  if (patch.mode) {
+    lyricSynchronizer.setMode(patch.mode)
+  }
   return mutate<UiState>(
     UI_KEY,
     (previous) => ({ ...(previous ?? DEFAULT_UI), ...patch }),
@@ -110,14 +122,6 @@ export function updateEffects(patch: Partial<EffectSettings>) {
       const current = previous ?? DEFAULT_UI
       return { ...current, effects: { ...current.effects, ...patch } }
     },
-    { revalidate: false },
-  )
-}
-
-export function updatePlayback(patch: Partial<PlaybackState>) {
-  return mutate<PlaybackState>(
-    PLAYBACK_KEY,
-    (previous) => ({ ...(previous ?? DEFAULT_PLAYBACK), ...patch }),
     { revalidate: false },
   )
 }
