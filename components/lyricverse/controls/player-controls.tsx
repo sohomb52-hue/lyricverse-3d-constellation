@@ -1,0 +1,187 @@
+'use client'
+
+import { useRef, type ReactNode } from 'react'
+import { Eye, EyeOff, ListMusic, Pause, Play, Settings2, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
+import { exitExperience, seekTo, setVolume, togglePlayback } from '@/lib/lyricverse/session'
+import { updateUi, usePlaybackState, useSong, useUiState } from '@/lib/lyricverse/state'
+import { nextLineStart, previousLineStart } from '@/lib/lyricverse/timeline'
+import { useActivityVisibility } from '../hooks/use-activity-visibility'
+import { cn } from '@/lib/utils'
+
+const DEFAULT_VOLUME = 0.9
+const IDLE_HIDE_MS = 3200
+
+export function PlayerControls() {
+  const ui = useUiState()
+  const song = useSong()
+  const playback = usePlaybackState()
+  const { visible, wake } = useActivityVisibility(IDLE_HIDE_MS, ui.sheetOpen || ui.settingsOpen)
+  const lastAudibleVolume = useRef(DEFAULT_VOLUME)
+
+  const hasSource = playback.kind !== null
+  const isPlaying = playback.status === 'playing'
+  const isLoading = playback.status === 'loading'
+  const muted = ui.volume === 0
+  const nextLine = nextLineStart(song, playback.time)
+
+  function toggleMute() {
+    if (muted) {
+      void setVolume(lastAudibleVolume.current || DEFAULT_VOLUME)
+      return
+    }
+    lastAudibleVolume.current = ui.volume
+    void setVolume(0)
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={wake}
+        aria-label="Show controls"
+        className={cn(
+          'fixed right-5 bottom-5 z-30 grid size-12 place-items-center rounded-full border border-star-glow/25 bg-void-black/70 text-star-glow backdrop-blur-md transition-opacity md:hidden',
+          visible ? 'pointer-events-none opacity-0' : 'opacity-100',
+        )}
+      >
+        <Play className="size-4 fill-current" aria-hidden="true" />
+      </button>
+
+      <div
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] transition-opacity duration-700',
+          visible ? 'opacity-100' : 'pointer-events-none opacity-0',
+        )}
+      >
+        <div className="flex w-full max-w-2xl flex-col gap-3 rounded-3xl border border-white/10 bg-void-black/60 px-4 py-3 shadow-2xl backdrop-blur-md md:px-6">
+          <div className="flex items-center justify-between gap-3 text-xs text-stellar-white/70">
+            <p className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate text-stellar-white">{playback.title || 'No source playing'}</span>
+              {playback.kind && (
+                <span className="shrink-0 text-star-glow/80">{playback.kind === 'demo' ? 'Original demo' : 'YouTube'}</span>
+              )}
+            </p>
+            <p className="shrink-0 tabular-nums">
+              {formatTime(playback.time)} / {playback.duration ? formatTime(playback.duration) : '--:--'}
+            </p>
+          </div>
+
+          <label className="sr-only" htmlFor="lv-seek">
+            Seek
+          </label>
+          <input
+            id="lv-seek"
+            type="range"
+            min={0}
+            max={playback.duration ?? 0}
+            step={0.1}
+            value={Math.min(playback.time, playback.duration ?? 0)}
+            disabled={!hasSource || !playback.duration}
+            onChange={(event) => void seekTo(Number(event.target.value))}
+            className="w-full accent-star-glow disabled:opacity-40"
+          />
+
+          <div className="flex items-center justify-between gap-2">
+            <ControlButton label="Music sources" onClick={() => void updateUi({ sheetOpen: true })}>
+              <ListMusic />
+            </ControlButton>
+
+            <div className="flex items-center gap-1 md:gap-2">
+              <ControlButton
+                label="Previous line"
+                disabled={!hasSource}
+                onClick={() => void seekTo(previousLineStart(song, playback.time))}
+              >
+                <SkipBack />
+              </ControlButton>
+              <button
+                type="button"
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                disabled={!hasSource || isLoading}
+                onClick={() => void togglePlayback()}
+                className="grid size-12 place-items-center rounded-full bg-stellar-white text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-40"
+              >
+                {isPlaying ? <Pause className="size-5 fill-current" aria-hidden="true" /> : <Play className="size-5 fill-current" aria-hidden="true" />}
+              </button>
+              <ControlButton
+                label="Next line"
+                disabled={!hasSource || nextLine === null}
+                onClick={() => {
+                  if (nextLine !== null) void seekTo(nextLine)
+                }}
+              >
+                <SkipForward />
+              </ControlButton>
+            </div>
+
+            <div className="flex items-center gap-1 md:gap-2">
+              <input
+                type="range"
+                aria-label="Volume"
+                min={0}
+                max={1}
+                step={0.05}
+                value={ui.volume}
+                onChange={(event) => void setVolume(Number(event.target.value))}
+                className="hidden w-20 accent-star-glow md:block"
+              />
+              <ControlButton label={muted ? 'Unmute' : 'Mute'} onClick={toggleMute}>
+                {muted ? <VolumeX /> : <Volume2 />}
+              </ControlButton>
+              <ControlButton
+                label={ui.lyricsVisible ? 'Hide lyrics' : 'Show lyrics'}
+                pressed={ui.lyricsVisible}
+                onClick={() => void updateUi({ lyricsVisible: !ui.lyricsVisible })}
+              >
+                {ui.lyricsVisible ? <Eye /> : <EyeOff />}
+              </ControlButton>
+              <ControlButton label="Settings" onClick={() => void updateUi({ settingsOpen: true })}>
+                <Settings2 />
+              </ControlButton>
+              <ControlButton label="Leave the universe" onClick={() => void exitExperience()}>
+                <X />
+              </ControlButton>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function ControlButton({
+  label,
+  onClick,
+  disabled,
+  pressed,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  pressed?: boolean
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="grid size-10 place-items-center rounded-full text-stellar-white/80 transition hover:bg-white/10 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-35 [&_svg]:size-4"
+    >
+      <span aria-hidden="true" className="contents">
+        {children}
+      </span>
+    </button>
+  )
+}
+
+function formatTime(seconds: number) {
+  const whole = Math.max(0, Math.floor(seconds))
+  const minutes = Math.floor(whole / 60)
+  const remainder = (whole % 60).toString().padStart(2, '0')
+  return `${minutes}:${remainder}`
+}

@@ -1,0 +1,56 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --color-void-black: #030611;
+  --color-deep-navy: #080f25;
+  --color-cosmic-space: #101c3d;
+  --color-stellar-blue: #315fa8;
+  --color-nebula-violet: #6552a6;
+  --color-star-glow: #8fc8ff;
+  --color-stellar-white: #eaf4ff;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-cormorant), Georgia, serif;
+}
+
+:root {
+  --background: #030611;
+  --foreground: #eaf4ff;
+  --muted-foreground: #9fb4d6;
+}
+
+@layer base {
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+
+  button:not(:disabled),
+  [role='button'],
+  input[type='range'] {
+    cursor: pointer;
+  }
+}
+
+@keyframes lv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lv-rise {
+  animation: lv-rise 1.4s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lv-rise {
+    animation: none;
+  }
+}
