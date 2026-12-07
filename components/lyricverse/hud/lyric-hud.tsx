@@ -1,7 +1,7 @@
 'use client'
 
 import { sectionAt } from '@/lib/lyricverse/song'
-import { useFocusedWord, useSong, useSynchronizerSnapshot, useUiState } from '@/lib/lyricverse/state'
+import { updateUi, useFocusedWord, useSong, useSynchronizerSnapshot, useUiState } from '@/lib/lyricverse/state'
 
 export function LyricHud() {
   const ui = useUiState()
@@ -14,34 +14,57 @@ export function LyricHud() {
   const time = snap.currentTime
   const lineIndex = snap.activeLineIndex
   const line = lineIndex >= 0 ? song.lines[lineIndex] : null
-  const words = line ? song.words.filter((word) => word.lineIndex === lineIndex) : []
-  const revealedWords = words.filter((word) => time >= word.start)
+  const activeWord = snap.currentWord
   const section = sectionAt(song, time)
+  const isWordLevel = snap.timestampType === 'word'
+  const isLineOnly = snap.timestampType === 'line'
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
-      {song.words.length === 0 ? (
-        <p className="max-w-md text-sm text-muted-foreground">
-          {'Open Music to start a demo or load local audio with timed LRC lyrics.'}
+      {snap.acquisitionStatus === 'LOADING' ? (
+        <p className="rounded-full border border-star-glow/25 bg-void-black/70 px-5 py-2 text-sm text-star-glow">
+          {snap.acquisitionMessage}
         </p>
-      ) : line ? (
-        <p className="max-w-3xl font-serif text-3xl leading-snug text-balance text-stellar-white md:text-5xl">
-          {revealedWords.map((word, index) => {
-            const lit = time >= word.start && time < word.end + 0.2
-            return (
-              <span
-                key={word.index}
-                className={
-                  lit
-                    ? 'text-star-glow transition-colors [text-shadow:0_0_18px_rgba(143,200,255,0.8)]'
-                    : 'text-stellar-white/85 transition-colors'
-                }
-              >
-                {word.text}
-                {index < revealedWords.length - 1 ? ' ' : ''}
-              </span>
-            )
-          })}
+      ) : snap.acquisitionStatus === 'NO_LYRICS' ||
+        snap.acquisitionStatus === 'TRANSCRIPTION_REQUIRED' ||
+        snap.acquisitionStatus === 'UNSUPPORTED_SOURCE' ? (
+        <div className="pointer-events-auto flex flex-col items-center gap-2 rounded-2xl border border-star-glow/20 bg-void-black/75 px-5 py-3">
+          <p className="text-sm text-stellar-white/90">{snap.acquisitionMessage}</p>
+          <button
+            type="button"
+            onClick={() => void updateUi({ sheetOpen: true })}
+            className="text-xs font-medium text-star-glow underline underline-offset-4 hover:text-stellar-white"
+          >
+            {'Open Music to search lyrics or run authorised audio alignment'}
+          </button>
+        </div>
+      ) : isLineOnly ? (
+        <div className="pointer-events-auto flex max-w-2xl flex-col items-center gap-2">
+          <p className="rounded-full border border-amber-300/30 bg-void-black/75 px-4 py-1 text-xs text-amber-200">
+            {snap.acquisitionMessage}
+          </p>
+          {line ? (
+            <p className="font-serif text-2xl leading-snug text-stellar-white/90 md:text-4xl">{line.text}</p>
+          ) : (
+            <p className="font-serif text-xl text-stellar-white/60 italic capitalize">
+              {snap.status === 'ended' ? 'Track complete' : section ? section.kind : 'Instrumental'}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void updateUi({ sheetOpen: true })}
+            className="text-xs text-star-glow/90 underline underline-offset-4 hover:text-stellar-white"
+          >
+            {'Run authorised audio alignment for word-level stars'}
+          </button>
+        </div>
+      ) : song.words.length === 0 ? (
+        <p className="max-w-md text-sm text-muted-foreground">
+          {'Open Music to start a demo, import audio from YouTube, or load local audio.'}
+        </p>
+      ) : isWordLevel && activeWord ? (
+        <p className="font-serif text-3xl leading-snug text-star-glow [text-shadow:0_0_20px_rgba(143,200,255,0.85)] md:text-5xl">
+          {activeWord.text}
         </p>
       ) : (
         <p className="font-serif text-2xl text-stellar-white/70 italic capitalize">

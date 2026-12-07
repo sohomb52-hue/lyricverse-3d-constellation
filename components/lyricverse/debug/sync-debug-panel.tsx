@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Bug, ChevronDown, ChevronUp } from 'lucide-react'
+import { setSyncOffsetMs } from '@/lib/lyricverse/session'
 import { useSynchronizerSnapshot } from '@/lib/lyricverse/state'
 
 /**
@@ -36,7 +37,7 @@ function DevSyncDebugPanelInner() {
   return (
     <aside
       aria-label="Synchronization debug panel"
-      className="fixed top-4 left-4 z-40 max-w-xs rounded-2xl border border-star-glow/25 bg-void-black/85 text-xs text-stellar-white shadow-xl"
+      className="fixed top-4 left-4 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-star-glow/25 bg-void-black/90 text-xs text-stellar-white shadow-xl"
     >
       <button
         type="button"
@@ -51,8 +52,11 @@ function DevSyncDebugPanelInner() {
       </button>
 
       {open && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-white/10 px-3.5 py-3 font-mono text-[11px] tabular-nums">
-          <dt className="text-stellar-white/55">Playback time</dt>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 border-t border-white/10 px-3.5 py-3 font-mono text-[11px] tabular-nums">
+          <dt className="text-stellar-white/55">Current track</dt>
+          <dd className="truncate text-right text-stellar-white">{snap.activeTrackTitle || '—'}</dd>
+
+          <dt className="text-stellar-white/55">Audio time</dt>
           <dd className="text-right text-stellar-white">
             {snap.currentTime.toFixed(2)}s / {snap.duration !== null ? `${snap.duration.toFixed(2)}s` : '--'}
           </dd>
@@ -60,7 +64,19 @@ function DevSyncDebugPanelInner() {
           <dt className="text-stellar-white/55">Playback state</dt>
           <dd className="text-right text-star-glow">{snap.status}</dd>
 
-          <dt className="text-stellar-white/55">Current word</dt>
+          <dt className="text-stellar-white/55">Acquisition status</dt>
+          <dd className="truncate text-right text-star-glow">{snap.acquisitionStatus}</dd>
+
+          <dt className="text-stellar-white/55">Lyrics provider</dt>
+          <dd className="truncate text-right text-stellar-white">{snap.providerName}</dd>
+
+          <dt className="text-stellar-white/55">Retrieved words</dt>
+          <dd className="text-right text-stellar-white">{snap.retrievedWordCount}</dd>
+
+          <dt className="text-stellar-white/55">Timestamp type</dt>
+          <dd className="text-right text-stellar-white">{snap.timestampType}</dd>
+
+          <dt className="text-stellar-white/55">Active word</dt>
           <dd className="truncate text-right text-stellar-white">{snap.currentWord?.text ?? '—'}</dd>
 
           <dt className="text-stellar-white/55">Next word</dt>
@@ -71,14 +87,30 @@ function DevSyncDebugPanelInner() {
             {snap.nextWord ? `${snap.nextWord.startTime.toFixed(2)}s` : '—'}
           </dd>
 
-          <dt className="text-stellar-white/55">Word index</dt>
-          <dd className="text-right text-stellar-white">{snap.currentWordIndex}</dd>
+          <dt className="text-stellar-white/55">Sync offset</dt>
+          <dd className="flex items-center justify-end gap-1.5 text-right text-stellar-white">
+            <button
+              type="button"
+              onClick={() => setSyncOffsetMs(snap.syncOffsetMs - 100)}
+              className="rounded border border-white/15 px-1.5 py-0.5 text-[10px] hover:border-star-glow"
+            >
+              -100
+            </button>
+            <span>{snap.syncOffsetMs}ms</span>
+            <button
+              type="button"
+              onClick={() => setSyncOffsetMs(snap.syncOffsetMs + 100)}
+              className="rounded border border-white/15 px-1.5 py-0.5 text-[10px] hover:border-star-glow"
+            >
+              +100
+            </button>
+          </dd>
 
           <dt className="text-stellar-white/55">Rendered stars</dt>
           <dd className="text-right text-stellar-white">{snap.renderedStarCount}</dd>
 
-          <dt className="text-stellar-white/55">Connections</dt>
-          <dd className="text-right text-stellar-white">{snap.connectionCount}</dd>
+          <dt className="text-stellar-white/55">Failed words</dt>
+          <dd className="text-right text-stellar-white">{snap.failedWordCount}</dd>
         </dl>
       )}
     </aside>

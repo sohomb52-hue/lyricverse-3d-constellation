@@ -1,4 +1,5 @@
 import type { ConstellationMode, LyricLine, Song, SongSection, WordRecord } from '@/lib/lyricverse/types'
+import type { LyricAcquisitionStatus, LyricMatchCandidate } from '@/src/services/lyrics/lyricProvider'
 
 export interface LyricWord {
   id: number
@@ -21,7 +22,8 @@ export interface PlaybackTimelineState {
   currentWordIndex: number
   activeTrackId: string
   activeTrackTitle: string
-  activeKind: 'demo' | 'audio' | null
+  activeTrackArtist: string
+  activeKind: 'demo' | 'audio' | 'youtube' | null
   error: string | null
 }
 
@@ -30,8 +32,17 @@ export interface SynchronizerSnapshot extends PlaybackTimelineState {
   nextWordIndex: number
   currentWord: LyricWord | null
   nextWord: LyricWord | null
+  activeWords: LyricWord[]
   renderedStarCount: number
   connectionCount: number
+  acquisitionStatus: LyricAcquisitionStatus
+  acquisitionMessage: string
+  providerName: string
+  timestampType: 'word' | 'line' | 'none'
+  retrievedWordCount: number
+  failedWordCount: number
+  syncOffsetMs: number
+  candidates: LyricMatchCandidate[]
 }
 
 export interface EngineSongContext {

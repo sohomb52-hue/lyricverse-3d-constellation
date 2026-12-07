@@ -53,8 +53,10 @@ export interface EngineEvaluation {
   currentWordIndex: number
   nextWordIndex: number
   activeLineIndex: number
+  activeWords: LyricWord[]
   renderedStarCount: number
   connectionCount: number
+  failedWordCount: number
 }
 
 export class LyricEngine {
@@ -66,8 +68,9 @@ export class LyricEngine {
 
   setSong(song: Song) {
     this.song = song
-    this.layout = computeConstellationLayout(song)
-    this.words = buildLyricWords(song, this.layout.targets[this.mode])
+    const isWordLevel = song.words.length > 0 && song.timestampType !== 'line'
+    this.layout = computeConstellationLayout(isWordLevel ? song : createEmptySong())
+    this.words = isWordLevel ? buildLyricWords(song, this.layout.targets[this.mode]) : []
   }
 
   setMode(mode: ConstellationMode) {
@@ -98,9 +101,39 @@ export class LyricEngine {
     return index >= 0 && index < this.words.length ? this.words[index] : null
   }
 
+  /**
+   * Returns all words whose timestamps match `currentTime` (`startTime <= currentTime < endTime`).
+   * Never fabricates word-level matches when only line-level timing exists.
+   */
+  getActiveLyrics(currentTime: number): LyricWord[] {
+    if (this.song.timestampType === 'line') return []
+    const active: LyricWord[] = []
+    for (let i = 0; i < this.words.length; i++) {
+      const w = this.words[i]
+      if (currentTime >= w.startTime && currentTime < w.endTime) {
+        active.push(w)
+      }
+    }
+    return active
+  }
+
   evaluateAt(time: number): EngineEvaluation {
+    const isLineOnly = this.song.timestampType === 'line'
+    if (isLineOnly) {
+      return {
+        currentWordIndex: -1,
+        nextWordIndex: -1,
+        activeLineIndex: activeLineIndexAt(this.song, time),
+        activeWords: [],
+        renderedStarCount: 0,
+        connectionCount: 0,
+        failedWordCount: this.song.failedWordCount ?? 0,
+      }
+    }
+
     let renderedStarCount = 0
     const wordRecords = this.song.words
+    const activeWords: LyricWord[] = []
 
     for (let i = 0; i < wordRecords.length; i++) {
       const record = wordRecords[i]
@@ -115,6 +148,9 @@ export class LyricEngine {
         word.opacity = opacity
         word.glow = glow
         word.particleSize = particleSize
+        if (time >= word.startTime && time < word.endTime) {
+          activeWords.push(word)
+        }
       }
       if (time >= record.start) {
         renderedStarCount++
@@ -136,8 +172,10 @@ export class LyricEngine {
       currentWordIndex: activeWordIndexAt(this.song, time),
       nextWordIndex: nextWordIndexAt(this.song, time),
       activeLineIndex: activeLineIndexAt(this.song, time),
+      activeWords,
       renderedStarCount,
       connectionCount,
+      failedWordCount: this.song.failedWordCount ?? 0,
     }
   }
 }

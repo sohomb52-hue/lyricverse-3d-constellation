@@ -41,8 +41,10 @@ export interface Song {
   id: string
   title: string
   artist: string
-  origin: 'demo' | 'lrc' | 'none'
+  origin: 'demo' | 'lrc' | 'youtube' | 'none'
   timing: TimingQuality
+  timestampType?: 'word' | 'line'
+  failedWordCount?: number
   durationSec: number | null
   lines: LyricLine[]
   words: WordRecord[]

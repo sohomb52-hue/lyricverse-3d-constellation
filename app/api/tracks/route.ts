@@ -29,10 +29,15 @@ export async function POST(request: Request) {
 
     const rawTitle = typeof body.title === 'string' ? body.title.trim() : ''
     const lrcContent = typeof body.lrcContent === 'string' ? body.lrcContent.slice(0, 100000) : ''
-    const rawUrl = typeof body.youtubeUrl === 'string' ? body.youtubeUrl.trim() : ''
+    const rawUrl = typeof body.youtubeUrl === 'string' ? body.youtubeUrl.trim().slice(0, 500) : ''
+    const rawVideoId = typeof body.videoId === 'string' ? body.videoId.trim() : ''
+    const videoId = /^[a-zA-Z0-9_-]{11}$/.test(rawVideoId) ? rawVideoId : 'local'
 
-    if (!rawTitle && !lrcContent.trim()) {
-      return NextResponse.json({ error: 'Provide a track title or timed LRC lyrics to save.' }, { status: 400 })
+    if (!rawTitle && !lrcContent.trim() && !rawUrl) {
+      return NextResponse.json(
+        { error: 'Provide a track title, YouTube link, or timed LRC lyrics to save.' },
+        { status: 400 },
+      )
     }
 
     const title = (rawTitle || 'Custom Constellation').slice(0, 180)
@@ -40,7 +45,7 @@ export async function POST(request: Request) {
     const track = await createSavedTrack(user.uid, user.email, {
       title,
       youtubeUrl: rawUrl || 'local-audio',
-      videoId: 'local',
+      videoId,
       lrcContent,
     })
 

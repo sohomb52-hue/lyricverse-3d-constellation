@@ -82,7 +82,11 @@ export function PlayerControls() {
               <span className="truncate text-stellar-white">{playback.title || 'No source playing'}</span>
               {playback.kind && (
                 <span className="shrink-0 text-star-glow/80">
-                  {playback.kind === 'demo' ? 'Built-in demo' : 'Local audio'}
+                  {playback.kind === 'demo'
+                    ? 'Built-in demo'
+                    : playback.kind === 'youtube'
+                      ? 'YouTube audio'
+                      : 'Local audio'}
                 </span>
               )}
             </p>
