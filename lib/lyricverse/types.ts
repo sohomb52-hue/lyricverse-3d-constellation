@@ -16,17 +16,6 @@ export type QualitySetting = 'auto' | QualityTier
 
 export type TimingQuality = 'authored' | 'estimated'
 
-export type TimingMethod = 'accurate-alignment' | 'manual-timing' | 'demo-timing'
-
-export type AlignmentStatus =
-  | 'idle'
-  | 'preprocessing'
-  | 'aligning'
-  | 'aligned'
-  | 'manual-ready'
-  | 'unavailable'
-  | 'error'
-
 export interface LyricLine {
   text: string
   start: number
@@ -46,27 +35,14 @@ export interface WordRecord {
   text: string
   start: number
   end: number
-  confidence?: number
-}
-
-/** Canonical word timing object (1-based id & lineId) exposed by alignment & timing editors. */
-export interface WordTimingEntry {
-  id: number
-  text: string
-  startTime: number
-  endTime: number
-  lineId: number
-  confidence: number
 }
 
 export interface Song {
   id: string
   title: string
   artist: string
-  origin: 'demo' | 'audio' | 'none'
+  origin: 'demo' | 'lrc' | 'youtube' | 'none'
   timing: TimingQuality
-  timingMethod?: TimingMethod
-  alignmentStatus?: AlignmentStatus
   timestampType?: 'word' | 'line'
   failedWordCount?: number
   durationSec: number | null

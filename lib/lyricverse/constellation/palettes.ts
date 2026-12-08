@@ -133,17 +133,17 @@ export const MODE_LABELS: Record<ConstellationMode, string> = {
 }
 
 export const MODE_DESCRIPTIONS: Record<ConstellationMode, string> = {
-  organic: '2D organic constellation trail across the starfield',
-  galaxy: '2D expanding spiral galaxy',
-  wave: '2D flowing cosmic wave',
-  sequential: '2D compact cluster expanding into a galaxy',
+  organic: 'Organic constellation path across space',
+  galaxy: 'Expanding 3D spiral galaxy',
+  wave: 'Smooth flowing cosmic wave',
+  sequential: 'Compact cluster expanding into a galaxy',
 }
 
-/** Camera distance frames the active 2D phrase cleanly while keeping completed trails visible. */
+/** Camera distance keeps the active 5-6 word cluster framed and readable. */
 export const MODE_CAMERA_DISTANCE: Record<ConstellationMode, number> = {
-  organic: 14.5,
-  galaxy: 15.5,
-  wave: 15,
-  sequential: 15.5,
+  organic: 13,
+  galaxy: 14.5,
+  wave: 13.5,
+  sequential: 14,
 }
 

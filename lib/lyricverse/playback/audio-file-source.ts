@@ -4,13 +4,11 @@ export function createAudioFileSource(file: File, titleOverride?: string): Promi
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file)
     const audio = new Audio()
-    audio.preload = 'auto'
+    audio.preload = 'metadata'
     audio.src = objectUrl
 
     let playing = false
     let destroyed = false
-    let currentRate = 1
-    let currentVolume = 0.9
     let endedHandler: (() => void) | null = null
 
     const cleanUpListeners = () => {
@@ -24,8 +22,6 @@ export function createAudioFileSource(file: File, titleOverride?: string): Promi
 
       const onPlay = () => {
         playing = true
-        audio.playbackRate = currentRate
-        audio.volume = currentVolume
       }
       const onPause = () => {
         playing = false
@@ -51,8 +47,6 @@ export function createAudioFileSource(file: File, titleOverride?: string): Promi
           if (audio.ended || (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.05)) {
             audio.currentTime = 0
           }
-          audio.playbackRate = currentRate
-          audio.volume = currentVolume
           await audio.play()
           playing = true
         },
@@ -65,12 +59,10 @@ export function createAudioFileSource(file: File, titleOverride?: string): Promi
           audio.currentTime = Math.min(Math.max(seconds, 0), max)
         },
         setVolume: (next: number) => {
-          currentVolume = Math.min(Math.max(next, 0), 1)
-          audio.volume = currentVolume
+          audio.volume = Math.min(Math.max(next, 0), 1)
         },
         setPlaybackRate: (next: number) => {
-          currentRate = Math.min(Math.max(next, 0.5), 2)
-          audio.playbackRate = currentRate
+          audio.playbackRate = Math.min(Math.max(next, 0.5), 2)
         },
         onEnded: (handler) => {
           endedHandler = handler

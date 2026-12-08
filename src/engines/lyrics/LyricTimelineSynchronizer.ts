@@ -1,13 +1,11 @@
 import type { PlaybackSource } from '@/lib/lyricverse/playback/types'
+import {
+  statusMessageFor,
+  type LyricAcquisitionStatus,
+  type LyricMatchCandidate,
+} from '@/src/services/lyrics/lyricProvider'
 import { lyricEngine } from './LyricEngine'
-import type {
-  AlignmentStatus,
-  ConstellationMode,
-  LyricWord,
-  Song,
-  SynchronizerSnapshot,
-  TimingMethod,
-} from './types'
+import type { ConstellationMode, LyricWord, Song, SynchronizerSnapshot } from './types'
 
 type SnapshotListener = (snapshot: SynchronizerSnapshot) => void
 
@@ -20,10 +18,11 @@ export class LyricTimelineSynchronizer {
   private lastError: string | null = null
   private pending = false
   private ended = false
-  private timingMethod: TimingMethod = 'demo-timing'
-  private alignmentStatus: AlignmentStatus = 'idle'
-  private alignmentMessage = ''
+  private acquisitionStatus: LyricAcquisitionStatus = 'IDLE'
+  private acquisitionMessage = ''
+  private providerName = 'none'
   private failedWordCount = 0
+  private candidates: LyricMatchCandidate[] = []
   private listeners = new Set<SnapshotListener>()
   private lastSnapshotKey = ''
   private cachedSnapshot: SynchronizerSnapshot = this.buildSnapshot(0)
@@ -32,10 +31,11 @@ export class LyricTimelineSynchronizer {
     source: PlaybackSource | null,
     song: Song,
     meta?: {
-      timingMethod?: TimingMethod
-      alignmentStatus?: AlignmentStatus
-      alignmentMessage?: string
+      acquisitionStatus?: LyricAcquisitionStatus
+      acquisitionMessage?: string
+      providerName?: string
       failedWordCount?: number
+      candidates?: LyricMatchCandidate[]
     },
   ) {
     this.source = source
@@ -44,35 +44,40 @@ export class LyricTimelineSynchronizer {
     this.pending = false
     this.ended = false
 
-    this.timingMethod =
-      meta?.timingMethod ??
-      song.timingMethod ??
-      (song.origin === 'demo' ? 'demo-timing' : 'manual-timing')
+    const inferredStatus: LyricAcquisitionStatus =
+      meta?.acquisitionStatus ??
+      (song.words.length === 0
+        ? source
+          ? 'NO_LYRICS'
+          : 'IDLE'
+        : song.timestampType === 'line'
+          ? 'LINE_TIMING_ONLY'
+          : 'WORD_TIMING_AVAILABLE')
 
-    this.alignmentStatus =
-      meta?.alignmentStatus ??
-      song.alignmentStatus ??
-      (song.words.length > 0 ? 'aligned' : 'idle')
-
-    this.alignmentMessage = meta?.alignmentMessage ?? defaultAlignmentMessage(this.timingMethod, this.alignmentStatus)
+    this.acquisitionStatus = inferredStatus
+    this.acquisitionMessage = meta?.acquisitionMessage ?? statusMessageFor(inferredStatus)
+    this.providerName =
+      meta?.providerName ?? (song.origin === 'demo' ? 'lyricverse-demo' : song.origin === 'lrc' ? 'lrc' : 'none')
     this.failedWordCount = meta?.failedWordCount ?? song.failedWordCount ?? 0
+    this.candidates = meta?.candidates ?? []
 
     lyricEngine.setSong(song)
     this.syncNow(true)
     this.startLoop()
   }
 
-  setAlignmentState(state: {
-    timingMethod?: TimingMethod
-    alignmentStatus: AlignmentStatus
-    alignmentMessage?: string
+  setAcquisitionState(state: {
+    status: LyricAcquisitionStatus
+    message?: string
+    providerName?: string
     failedWordCount?: number
+    candidates?: LyricMatchCandidate[]
   }) {
-    if (state.timingMethod) this.timingMethod = state.timingMethod
-    this.alignmentStatus = state.alignmentStatus
-    this.alignmentMessage =
-      state.alignmentMessage ?? defaultAlignmentMessage(this.timingMethod, state.alignmentStatus)
+    this.acquisitionStatus = state.status
+    this.acquisitionMessage = state.message ?? statusMessageFor(state.status)
+    if (state.providerName !== undefined) this.providerName = state.providerName
     if (state.failedWordCount !== undefined) this.failedWordCount = state.failedWordCount
+    if (state.candidates !== undefined) this.candidates = state.candidates
     this.syncNow(true)
   }
 
@@ -120,7 +125,7 @@ export class LyricTimelineSynchronizer {
     return this.source
   }
 
-  /** High-precision audio clock (with sync offset) read directly by the 2D constellation loop every frame. */
+  /** High-precision audio clock (with sync offset) read directly by the 3D render loop every frame. */
   getTime(): number {
     const duration = this.source?.duration() ?? this.song.durationSec ?? null
     const raw = (this.source?.getTime() ?? 0) + this.syncOffsetMs / 1000
@@ -147,11 +152,11 @@ export class LyricTimelineSynchronizer {
     }
   }
 
-  /** Immediately recalculates timeline state (on seek, pause, resume, track swap, mode change). */
+  /** Immediately recalculates timeline state (e.g., on seek, pause, resume, track swap, mode change). */
   syncNow(forceEmit = false) {
     const time = this.getTime()
     const next = this.buildSnapshot(time)
-    const quantizedTime = Math.floor(next.currentTime * 30)
+    const quantizedTime = Math.floor(next.currentTime * 10)
     const key = [
       next.status,
       next.mode,
@@ -165,11 +170,11 @@ export class LyricTimelineSynchronizer {
       quantizedTime,
       next.playbackRate,
       next.syncOffsetMs,
-      next.timingMethod,
-      next.alignmentStatus,
-      next.totalWordCount,
-      next.alignedWordCount,
+      next.acquisitionStatus,
+      next.providerName,
+      next.timestampType,
       next.failedWordCount,
+      next.candidates.length,
       next.error ?? '',
     ].join('|')
 
@@ -217,10 +222,8 @@ export class LyricTimelineSynchronizer {
     const status = this.currentStatus(time, duration)
     const currentWord = lyricEngine.getWord(evaluation.currentWordIndex)
     const nextWord = lyricEngine.getWord(evaluation.nextWordIndex)
-    const alignedWordCount = this.song.words.reduce(
-      (acc, w) => acc + ((w.confidence ?? 1) >= 0.5 ? 1 : 0),
-      0,
-    )
+    const timestampType =
+      this.song.words.length === 0 ? 'none' : this.song.timestampType === 'line' ? 'line' : 'word'
 
     return {
       isPlaying: status === 'playing',
@@ -243,25 +246,16 @@ export class LyricTimelineSynchronizer {
       activeWords: evaluation.activeWords,
       renderedStarCount: evaluation.renderedStarCount,
       connectionCount: evaluation.connectionCount,
-      timingMethod: this.timingMethod,
-      alignmentStatus: this.alignmentStatus,
-      alignmentMessage: this.alignmentMessage,
-      totalWordCount: this.song.words.length,
-      alignedWordCount,
+      acquisitionStatus: this.acquisitionStatus,
+      acquisitionMessage: this.acquisitionMessage,
+      providerName: this.providerName,
+      timestampType,
+      retrievedWordCount: this.song.words.length,
       failedWordCount: Math.max(this.failedWordCount, evaluation.failedWordCount),
       syncOffsetMs: this.syncOffsetMs,
+      candidates: this.candidates,
     }
   }
-}
-
-function defaultAlignmentMessage(method: TimingMethod, status: AlignmentStatus): string {
-  if (status === 'preprocessing') return 'Decoding audio waveform for local alignment...'
-  if (status === 'aligning') return 'Aligning spoken lyrics onto audio timeline...'
-  if (status === 'unavailable') return 'Automatic speech alignment unavailable — use Manual Timing Studio.'
-  if (status === 'error') return 'Alignment encountered an error.'
-  if (method === 'demo-timing') return 'Demo Timing · Pre-authored beat-locked word constellation.'
-  if (method === 'accurate-alignment') return 'Accurate Alignment · Forced-aligned local word timestamps.'
-  return 'Manual Timing · User-assigned word timestamps.'
 }
 
 export const lyricTimelineSynchronizer = new LyricTimelineSynchronizer()

@@ -13,8 +13,10 @@ import { cameraMomentAt } from './CameraChoreography'
 import type { ConstellationModel } from './constellation-buffers'
 import type { CosmosSettings, GestureState } from './types'
 
-const ENTRANCE_DISTANCE = 9
-const FOCUS_FALLBACK = new THREE.Vector3(0, 0, 0)
+const ENTRANCE_DISTANCE = 12
+const ORBIT_RADIUS_X = 2.8
+const ORBIT_RADIUS_Y = 0.85
+const FOCUS_FALLBACK = new THREE.Vector3(0, 0, -2)
 
 export function CosmosScene({ settings, gesture }: { settings: CosmosSettings; gesture: GestureState }) {
   const { palette, quality, effects, reduceMotion, animationIntensity, model } = settings
@@ -22,7 +24,7 @@ export function CosmosScene({ settings, gesture }: { settings: CosmosSettings; g
   return (
     <>
       <color attach="background" args={[palette.backdrop]} />
-      <fogExp2 attach="fog" args={[palette.backdrop, 0.008]} />
+      <fogExp2 attach="fog" args={[palette.backdrop, 0.011]} />
       <ambientLight intensity={0.45} />
       <hemisphereLight args={[palette.accent, palette.backdrop, 0.55]} />
       <directionalLight position={[6, 8, 5]} intensity={1.1} color={palette.accent} />
@@ -48,79 +50,82 @@ export function CosmosScene({ settings, gesture }: { settings: CosmosSettings; g
   )
 }
 
-/**
- * Front-facing 2D camera rig: stays perpendicular to the z = 0 constellation plane
- * so words and lines render as a true distortion-free 2D constellation while
- * smoothly panning and zooming across active lyrics and pulling back at song end.
- */
 function CameraRig({ settings, gesture }: { settings: CosmosSettings; gesture: GestureState }) {
   const { camera, pointer } = useThree()
   const entrance = useRef({ value: 1 })
   const zoom = useRef(0)
-  const focus = useRef(new THREE.Vector3(0, 0, 0))
-  const lookAt = useRef(new THREE.Vector3(0, 0, 0))
+  const focus = useRef(new THREE.Vector3(0, 0, -2))
+  const lookAt = useRef(new THREE.Vector3(0, 0, -2))
   const eye = useRef(new THREE.Vector3(0, 0, 15))
   const focusTarget = useRef(new THREE.Vector3())
   const wordPos = useRef(new THREE.Vector3())
 
   useEffect(() => {
-    const dolly = gsap.fromTo(entrance.current, { value: 1 }, { value: 0, duration: 3.4, ease: 'power3.out' })
+    const dolly = gsap.fromTo(entrance.current, { value: 1 }, { value: 0, duration: 4.2, ease: 'power3.out' })
     return () => {
       dolly.kill()
     }
   }, [])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const { song, model, mode, reduceMotion, cameraIntensity } = settings
     const dt = Math.min(delta, 0.05)
     const time = lyricSynchronizer.getTime()
+    const elapsed = state.clock.elapsedTime
     const motion = reduceMotion ? 0.3 : 1
     const intensity = cameraIntensity * motion
     const moment = cameraMomentAt(song, time)
 
-    zoom.current = THREE.MathUtils.damp(zoom.current, gesture.zoomTarget, 2.4, dt)
+    zoom.current = THREE.MathUtils.damp(zoom.current, gesture.zoomTarget, 2.2, dt)
 
     if (model && model.wordCount > 0) {
       const latestIdx = latestStartedWordIndexAt(song.words, time)
-      if (moment.targetMode === 'full-constellation' && latestIdx >= 0) {
-        averagePosition(model, 0, latestIdx, focusTarget.current)
-      } else if (latestIdx < 0 || moment.targetMode === 'first-word') {
+      if (latestIdx < 0 || moment.targetMode === 'first-word') {
         const p = model.displaced
-        focusTarget.current.set(p[0], p[1], 0)
+        focusTarget.current.set(p[0], p[1], p[2])
       } else {
         const { minVisibleIndex } = computeWindowFade(song.words, latestIdx, time)
         averagePosition(model, minVisibleIndex, latestIdx, focusTarget.current)
         const targetWordIdx = moment.wordIndex >= 0 ? moment.wordIndex : latestIdx
         if (targetWordIdx >= 0 && targetWordIdx < model.wordCount) {
           const wo = targetWordIdx * 3
-          wordPos.current.set(model.displaced[wo], model.displaced[wo + 1], 0)
-          focusTarget.current.lerp(wordPos.current, 0.4)
+          wordPos.current.set(model.displaced[wo], model.displaced[wo + 1], model.displaced[wo + 2])
+          focusTarget.current.lerp(wordPos.current, 0.35)
         }
       }
     } else {
       focusTarget.current.copy(FOCUS_FALLBACK)
     }
 
-    const panX = pointer.x * 0.35 * cameraIntensity * motion + gesture.dragX * 1.8
-    const panY = pointer.y * 0.22 * cameraIntensity * motion + gesture.dragY * 1.8
+    const orbitAngle = elapsed * (reduceMotion ? 0.03 : 0.11)
+    const orbit = Math.max(moment.orbit, 0.14) * motion
+    const driftX =
+      Math.sin(orbitAngle) * ORBIT_RADIUS_X * orbit +
+      moment.lateralShift * intensity +
+      pointer.x * 0.9 * cameraIntensity * motion +
+      gesture.dragX
+    const driftY =
+      Math.cos(orbitAngle * 0.7) * ORBIT_RADIUS_Y * orbit +
+      pointer.y * 0.5 * cameraIntensity * motion +
+      gesture.dragY
     const distance =
       MODE_CAMERA_DISTANCE[mode] +
       moment.distance * intensity +
       entrance.current.value * (reduceMotion ? 0 : ENTRANCE_DISTANCE) +
-      zoom.current * 1.6
+      zoom.current
 
-    const lambda = reduceMotion ? 1.4 : 2.8
+    const lambda = reduceMotion ? 1.2 : 2.2
     const target = focusTarget.current
     focus.current.set(
-      THREE.MathUtils.damp(focus.current.x, target.x + panX, lambda, dt),
-      THREE.MathUtils.damp(focus.current.y, target.y + panY, lambda, dt),
-      0,
+      THREE.MathUtils.damp(focus.current.x, target.x, lambda, dt),
+      THREE.MathUtils.damp(focus.current.y, target.y, lambda, dt),
+      THREE.MathUtils.damp(focus.current.z, target.z, lambda, dt),
     )
     lookAt.current.copy(focus.current)
     eye.current.set(
-      focus.current.x,
-      focus.current.y,
-      THREE.MathUtils.damp(eye.current.z, Math.max(7, distance), lambda, dt),
+      THREE.MathUtils.damp(eye.current.x, focus.current.x + driftX, lambda, dt),
+      THREE.MathUtils.damp(eye.current.y, focus.current.y + driftY, lambda, dt),
+      THREE.MathUtils.damp(eye.current.z, focus.current.z + distance, lambda, dt),
     )
 
     camera.position.copy(eye.current)
@@ -134,11 +139,13 @@ function averagePosition(model: ConstellationModel, from: number, to: number, ou
   const points = model.displaced
   let x = 0
   let y = 0
+  let z = 0
   for (let i = from; i <= to; i++) {
     const o = i * 3
     x += points[o]
     y += points[o + 1]
+    z += points[o + 2]
   }
-  const count = Math.max(1, to - from + 1)
-  out.set(x / count, y / count, 0)
+  const count = to - from + 1
+  out.set(x / count, y / count, z / count)
 }

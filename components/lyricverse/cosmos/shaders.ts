@@ -14,7 +14,7 @@ export const STAR_VERTEX = /* glsl */ `
     vHalo = aState.z;
     float appear = clamp(aState.y * 1.6, 0.0, 1.0);
     vIntensity = aState.y + aState.z * 1.15;
-    float size = uScale * appear * (0.18 + aState.y * 0.52 + aState.z * 1.5);
+    float size = uScale * appear * (0.14 + aState.y * 0.52 + aState.z * 1.55);
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     center.xy += position.xy * size * 2.0;
     gl_Position = projectionMatrix * center;
@@ -93,7 +93,7 @@ export const STARFIELD_FRAGMENT = /* glsl */ `
   }
 `
 
-/** Word labels sit cleanly beneath their star node on the 2D constellation plane. */
+/** Word labels sit cleanly beneath their star node and brighten during active playback. */
 export const LABEL_VERTEX = /* glsl */ `
   attribute vec4 aCell;
   attribute vec2 aSize;
@@ -113,10 +113,11 @@ export const LABEL_VERTEX = /* glsl */ `
     vAlpha = aState.x * uLabels * activeLift;
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     center.y -= 0.52 + aState.z * 0.14;
-    center.xy += position.xy * aSize * (1.0 + aState.z * 0.2);
+    center.xy += position.xy * aSize * (1.0 + aState.z * 0.22);
     gl_Position = projectionMatrix * center;
   }
 `
+
 
 export const LABEL_FRAGMENT = /* glsl */ `
   uniform sampler2D uAtlas;
@@ -129,39 +130,45 @@ export const LABEL_FRAGMENT = /* glsl */ `
     vec4 glyph = texture2D(uAtlas, vAtlasUv);
     float alpha = glyph.a * vAlpha;
     if (alpha < 0.01) discard;
-    vec3 tint = mix(vColor, vec3(1.0), 0.8 + vHalo * 0.2);
+    vec3 tint = mix(vColor, vec3(1.0), 0.78 + vHalo * 0.22);
     gl_FragColor = vec4(tint, alpha);
   }
 `
 
 /**
- * Chronological connection lines shoot from the previous star (aAlong=0)
- * to arrive at the newly revealed star (aAlong=1) right on its beat, then
- * remain permanently visible in the growing 2D constellation.
+ * Chronological connection lines grow smoothly from the previous star (aAlong=0)
+ * to the newly revealed star (aAlong=1) as light travels between them, then remain
+ * permanently visible in the growing constellation.
  */
 export const LINE_VERTEX = /* glsl */ `
   attribute float aStart;
   attribute float aAlong;
+  attribute float aFromIndex;
   uniform float uTime;
   uniform float uOpacity;
+  uniform float uMinIndex;
+  uniform float uTrailingFade;
   varying float vAlpha;
   varying float vAlong;
   varying float vReveal;
   varying float vPulse;
 
   void main() {
-    float age = uTime - (aStart - 0.14);
+    float age = uTime - aStart;
     vAlong = aAlong;
-    vReveal = clamp(age / 0.28, 0.0, 1.0);
-    float appear = smoothstep(0.0, 0.08, age);
-    float settle = smoothstep(0.0, 4.5, age);
-    float base = mix(0.88, 0.46, settle);
-    float travel = clamp(age / 0.65, 0.0, 1.0);
+    vReveal = clamp(age / 0.48, 0.0, 1.0);
+    float appear = smoothstep(0.0, 0.12, age);
+    float settle = smoothstep(0.0, 6.0, age);
+    float base = mix(0.82, 0.48, settle);
+    float travel = clamp(age / 0.95, 0.0, 1.0);
     float pulse = exp(-pow((aAlong - travel) * 9.5, 2.0))
-      * (1.0 - smoothstep(0.65, 1.2, age))
+      * (1.0 - smoothstep(0.95, 1.5, age))
       * step(0.0, age);
+    float windowFade = aFromIndex < uMinIndex - 0.5
+      ? 0.0
+      : (aFromIndex < uMinIndex + 0.5 ? uTrailingFade : 1.0);
     vPulse = pulse;
-    vAlpha = uOpacity * appear * (base + pulse * 0.95);
+    vAlpha = uOpacity * appear * windowFade * (base + pulse * 0.95);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
@@ -176,7 +183,7 @@ export const LINE_FRAGMENT = /* glsl */ `
   void main() {
     if (vAlong > vReveal) discard;
     if (vAlpha < 0.003) discard;
-    vec3 color = mix(uColor, vec3(1.0), clamp(0.25 + vPulse * 0.75, 0.0, 1.0));
+    vec3 color = mix(uColor, vec3(1.0), clamp(vPulse * 0.85, 0.0, 1.0));
     gl_FragColor = vec4(color, min(vAlpha, 1.0));
   }
 `

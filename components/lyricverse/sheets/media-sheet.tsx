@@ -1,40 +1,37 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
-import { Cpu, Sparkles, Trash2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
+import { CheckCircle2, Link2, Search, Sparkles, Trash2, Upload } from 'lucide-react'
+import { useAuth } from '@/components/lyricverse/auth/auth-context'
 import { DEMO_SONGS } from '@/lib/lyricverse/demo-song'
+import { extractYouTubeVideoId } from '@/lib/lyricverse/playback/youtube-source'
 import {
-  attachAudioWithSong,
+  applyMatchedCandidate,
+  applyTimedLyricsOnly,
+  connectLocalAudio,
+  connectYoutube,
   enterDemo,
-  getLastLocalAudioFile,
-  updateActiveSongTimings,
+  searchAndApplyTimedLyrics,
+  transcribeAndApplyAudio,
 } from '@/lib/lyricverse/session'
 import { updateUi, usePlaybackState, useSynchronizerSnapshot, useUiState } from '@/lib/lyricverse/state'
-import {
-  buildSongFromTimedWords,
-  parsePlainLyrics,
-  runInternalAlignment,
-} from '@/src/engines/lyrics/InternalLyricAlignmentEngine'
-import type { TimingMethod, WordTimingEntry } from '@/src/engines/lyrics/types'
-import { ManualTimingEditor } from './manual-timing-editor'
+import type { LyricMatchCandidate } from '@/src/services/lyrics/lyricProvider'
 import { SheetFrame } from './sheet-frame'
 
-interface LocalSavedConstellation {
-  id: string
+interface SavedTrack {
+  id: number
   title: string
-  artist: string
-  lyricsText: string
-  timingMethod: TimingMethod
-  words: WordTimingEntry[]
-  savedAt: string
+  youtubeUrl: string
+  videoId: string
+  lrcContent: string
+  createdAt: string | null
+  updatedAt: string | null
 }
 
-const LOCAL_SAVED_KEY = 'lyricverse:saved-constellations-v1'
-
 const PRIMARY_BUTTON =
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-stellar-white px-5 py-2.5 text-sm font-medium text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-50'
+  'inline-flex items-center justify-center gap-2 rounded-full bg-stellar-white px-5 py-2.5 text-sm font-medium text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-50'
 const SECONDARY_BUTTON =
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border border-star-glow/30 px-4 py-2 text-xs font-medium text-stellar-white transition hover:border-star-glow hover:bg-star-glow/10 focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-50'
+  'inline-flex items-center justify-center gap-1.5 rounded-full border border-star-glow/30 px-4 py-2 text-xs font-medium text-stellar-white transition hover:border-star-glow hover:bg-star-glow/10 focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-50'
 const FIELD =
   'w-full rounded-xl border border-star-glow/20 bg-void-black/60 px-3 py-2.5 text-sm text-stellar-white placeholder:text-stellar-white/35 focus-visible:outline-2 focus-visible:outline-star-glow'
 
@@ -47,282 +44,296 @@ export function MediaSheet() {
 function MediaSheetPanel() {
   const playback = usePlaybackState()
   const snap = useSynchronizerSnapshot()
+  const { user, signingIn, authError, getToken, signInWithGoogle, signOut } = useAuth()
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(() => getLastLocalAudioFile())
+  const [sourceMode, setSourceMode] = useState<'youtube' | 'local'>('youtube')
+  const [youtubeUrl, setYoutubeUrl] = useState('')
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [artist, setArtist] = useState('')
-  const [lyricsText, setLyricsText] = useState('')
-  const [words, setWords] = useState<WordTimingEntry[]>([])
-  const [timingTab, setTimingTab] = useState<'accurate' | 'manual'>('accurate')
-  const [aligning, setAligning] = useState(false)
-  const [alignmentProgress, setAlignmentProgress] = useState<string | null>(null)
-  const [statusNote, setStatusNote] = useState<string | null>(null)
+  const [lrc, setLrc] = useState('')
+  const [authorizedTranscription, setAuthorizedTranscription] = useState(false)
+  const [saveToLibrary, setSaveToLibrary] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [savedTracks, setSavedTracks] = useState<LocalSavedConstellation[]>(() => readLocalTracks())
+  const [statusNote, setStatusNote] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const [searchingLyrics, setSearchingLyrics] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
+  const [candidates, setCandidates] = useState<LyricMatchCandidate[]>([])
 
+  const [tracks, setTracks] = useState<SavedTrack[]>([])
+  const [tracksLoading, setTracksLoading] = useState(false)
+  const [tracksError, setTracksError] = useState<string | null>(null)
+  const [busyTrackId, setBusyTrackId] = useState<number | null>(null)
+
+  const youtubeId = useId()
   const fileId = useId()
   const titleId = useId()
   const artistId = useId()
-  const lyricsId = useId()
+  const lrcId = useId()
+  const lrcFileId = useId()
+  const authCheckId = useId()
+  const saveId = useId()
 
   const close = () => void updateUi({ sheetOpen: false })
 
-  // Keep parsed word list synced cleanly when user pastes or edits plain lyrics
   useEffect(() => {
-    const parsed = parsePlainLyrics(lyricsText)
-    setWords((prev) => {
-      if (parsed.length === 0) return []
-      return parsed.map((entry, idx) => {
-        const existing = prev[idx]
-        if (existing && existing.text === entry.text && existing.endTime > existing.startTime) {
-          return {
-            ...entry,
-            startTime: existing.startTime,
-            endTime: existing.endTime,
-            confidence: existing.confidence,
+    if (snap.candidates.length > 0) {
+      setCandidates(snap.candidates)
+    }
+  }, [snap.candidates])
+
+  const fetchTracks = useCallback(async () => {
+    if (!user) {
+      setTracks([])
+      setTracksError(null)
+      return
+    }
+    setTracksLoading(true)
+    setTracksError(null)
+    try {
+      const token = await getToken()
+      if (!token) return
+      const res = await fetch('/api/tracks', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(body.error || 'Could not load your saved constellations.')
+      }
+      const data = (await res.json()) as { tracks?: SavedTrack[] }
+      setTracks(data.tracks ?? [])
+    } catch (err) {
+      setTracksError(err instanceof Error ? err.message : 'Could not load your saved constellations.')
+    } finally {
+      setTracksLoading(false)
+    }
+  }, [user, getToken])
+
+  useEffect(() => {
+    void fetchTracks()
+  }, [fetchTracks])
+
+  async function handleSearchTimedLyrics() {
+    setError(null)
+    setStatusNote(null)
+    const searchTitle =
+      title.trim() || (playback.kind === 'audio' || playback.kind === 'youtube' ? playback.title : '')
+    if (!searchTitle) {
+      setError('Enter a track title to search synchronised lyrics.')
+      return
+    }
+
+    setSearchingLyrics(true)
+    const result = await searchAndApplyTimedLyrics({
+      title: searchTitle,
+      artist: artist.trim() || undefined,
+      duration: playback.duration,
+    })
+    setSearchingLyrics(false)
+    setCandidates(result.candidates)
+    setStatusNote(result.message)
+    if (result.error) setError(result.error)
+  }
+
+  async function handleSelectCandidate(candidate: LyricMatchCandidate) {
+    setError(null)
+    setStatusNote(null)
+    const result = await applyMatchedCandidate(candidate)
+    setStatusNote(result.message)
+    if (result.error) setError(result.error)
+  }
+
+  async function handleTranscribeAudio() {
+    setError(null)
+    setStatusNote(null)
+    if (!selectedFile) {
+      setError('Choose a local audio file first to run authorised transcription.')
+      return
+    }
+    if (!authorizedTranscription) {
+      setError('Please confirm you own or are authorised to transcribe this audio.')
+      return
+    }
+
+    setTranscribing(true)
+    const result = await transcribeAndApplyAudio({
+      file: selectedFile,
+      title: title.trim() || undefined,
+      artist: artist.trim() || undefined,
+      authorized: true,
+    })
+    setTranscribing(false)
+    setStatusNote(result.message)
+    if (result.error) setError(result.error)
+  }
+
+  async function handleAudioImportSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError(null)
+    setStatusNote(null)
+
+    const hasYoutube = sourceMode === 'youtube' && youtubeUrl.trim().length > 0
+    const hasFile = sourceMode === 'local' && selectedFile !== null
+
+    if (!hasYoutube && !hasFile && !lrc.trim()) {
+      setError(
+        sourceMode === 'youtube'
+          ? 'Paste a YouTube link or timed LRC lyrics.'
+          : 'Select an audio file or paste timed LRC lyrics.',
+      )
+      return
+    }
+
+    let resolvedTitle = title.trim()
+    let savedVideoId = 'local'
+    let savedYoutubeUrl = 'local-audio'
+
+    setPending(true)
+    if (hasYoutube) {
+      const outcome = await connectYoutube(youtubeUrl, lrc, title, artist)
+      setPending(false)
+      if (outcome.error) {
+        setError(outcome.error)
+        return
+      }
+      if (outcome.resolvedTitle && !resolvedTitle) {
+        resolvedTitle = outcome.resolvedTitle
+        setTitle(outcome.resolvedTitle)
+      }
+      if (outcome.resolvedArtist && !artist.trim()) {
+        setArtist(outcome.resolvedArtist)
+      }
+      if (outcome.videoId) {
+        savedVideoId = outcome.videoId
+        savedYoutubeUrl = `https://www.youtube.com/watch?v=${outcome.videoId}`
+      }
+      if (outcome.acquisition) {
+        setCandidates(outcome.acquisition.candidates)
+        setStatusNote(outcome.acquisition.message)
+      }
+    } else if (hasFile && selectedFile) {
+      const outcome = await connectLocalAudio(selectedFile, lrc, title, artist)
+      setPending(false)
+      if (outcome.error) {
+        setError(outcome.error)
+        return
+      }
+      if (outcome.acquisition) {
+        setCandidates(outcome.acquisition.candidates)
+        setStatusNote(outcome.acquisition.message)
+      }
+    } else {
+      const message = await applyTimedLyricsOnly(lrc, title.trim() || undefined, artist.trim() || undefined)
+      setPending(false)
+      if (message) {
+        setError(message)
+        return
+      }
+    }
+
+    if (user && saveToLibrary && (resolvedTitle || lrc.trim() || hasYoutube)) {
+      try {
+        const token = await getToken()
+        if (token) {
+          const fallbackTitle =
+            (hasFile && selectedFile?.name.replace(/\.[^.]+$/, '')) || 'Custom Constellation'
+          const res = await fetch('/api/tracks', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              title: resolvedTitle || fallbackTitle,
+              youtubeUrl: savedYoutubeUrl,
+              videoId: savedVideoId,
+              lrcContent: lrc,
+            }),
+          })
+          if (res.ok) {
+            void fetchTracks()
           }
         }
-        return entry
-      })
-    })
-  }, [lyricsText])
-
-  async function ensureAudioAttached(autoPlay = false): Promise<boolean> {
-    if (!selectedFile) {
-      setError('Upload an MP3, WAV, OGG, or M4A audio file first.')
-      return false
-    }
-    const baseWords = words.length > 0 ? words : parsePlainLyrics(lyricsText)
-    const draftSong = buildSongFromTimedWords({
-      id: `audio-${selectedFile.name}-${selectedFile.size}`,
-      title: title.trim() || selectedFile.name.replace(/\.[^.]+$/, ''),
-      artist: artist.trim(),
-      durationSec: playback.duration,
-      words: baseWords.filter((w) => w.endTime > w.startTime),
-      timingMethod: 'manual-timing',
-      alignmentStatus: 'manual-ready',
-    })
-    const res = await attachAudioWithSong({
-      file: selectedFile,
-      song: draftSong,
-      timingMethod: 'manual-timing',
-      alignmentStatus: 'manual-ready',
-      autoPlay,
-      closeSheet: false,
-    })
-    if (res.error) {
-      setError(res.error)
-      return false
-    }
-    return true
-  }
-
-  async function handleRunAccurateAlignment() {
-    setError(null)
-    setStatusNote(null)
-
-    if (!selectedFile) {
-      setError('Upload an audio file first.')
-      return
-    }
-    const parsed = parsePlainLyrics(lyricsText)
-    if (parsed.length === 0) {
-      setError('Paste complete lyrics before running alignment.')
-      return
-    }
-
-    setAligning(true)
-    setAlignmentProgress('Preparing audio...')
-
-    const result = await runInternalAlignment({
-      file: selectedFile,
-      lyricsText,
-      onProgress: (progress) => setAlignmentProgress(progress.message),
-    })
-
-    setAligning(false)
-    setAlignmentProgress(null)
-    setWords(result.words)
-
-    if (result.status !== 'aligned') {
-      setError(
-        result.error ||
-          'Automatic speech alignment could not run here. Switch to Manual Timing Studio to assign exact word timestamps.',
-      )
-      setTimingTab('manual')
-      return
-    }
-
-    const song = buildSongFromTimedWords({
-      id: `aligned-${selectedFile.name}-${selectedFile.size}`,
-      title: title.trim() || selectedFile.name.replace(/\.[^.]+$/, ''),
-      artist: artist.trim(),
-      durationSec: result.durationSec,
-      words: result.words,
-      timingMethod: 'accurate-alignment',
-      alignmentStatus: 'aligned',
-    })
-
-    const attached = await attachAudioWithSong({
-      file: selectedFile,
-      song,
-      timingMethod: 'accurate-alignment',
-      alignmentStatus: 'aligned',
-      alignmentMessage: `Accurate Alignment (${result.provider}) · ${result.alignedCount}/${result.words.length} words matched.`,
-      autoPlay: true,
-      closeSheet: true,
-    })
-
-    if (attached.error) {
-      setError(attached.error)
-      return
-    }
-
-    saveTrackLocally({
-      id: song.id,
-      title: song.title,
-      artist: song.artist,
-      lyricsText,
-      timingMethod: 'accurate-alignment',
-      words: result.words,
-      savedAt: new Date().toISOString(),
-    })
-    setSavedTracks(readLocalTracks())
-  }
-
-  async function handlePreviewManualSync() {
-    setError(null)
-    setStatusNote(null)
-
-    if (!selectedFile) {
-      setError('Upload an audio file first.')
-      return
-    }
-    const timed = words.filter((w) => w.endTime > w.startTime)
-    if (timed.length === 0) {
-      setError('Assign at least one word timestamp (or fill a vocal-onset draft) before previewing.')
-      return
-    }
-
-    const song = buildSongFromTimedWords({
-      id: `manual-${selectedFile.name}-${selectedFile.size}`,
-      title: title.trim() || selectedFile.name.replace(/\.[^.]+$/, ''),
-      artist: artist.trim(),
-      durationSec: playback.duration,
-      words: timed,
-      timingMethod: 'manual-timing',
-      alignmentStatus: 'manual-ready',
-    })
-
-    const attached = await attachAudioWithSong({
-      file: selectedFile,
-      song,
-      timingMethod: 'manual-timing',
-      alignmentStatus: 'manual-ready',
-      alignmentMessage: `Manual Timing · ${timed.length} timed words synchronized.`,
-      autoPlay: true,
-      closeSheet: true,
-    })
-
-    if (attached.error) {
-      setError(attached.error)
-      return
-    }
-
-    saveTrackLocally({
-      id: song.id,
-      title: song.title,
-      artist: song.artist,
-      lyricsText,
-      timingMethod: 'manual-timing',
-      words,
-      savedAt: new Date().toISOString(),
-    })
-    setSavedTracks(readLocalTracks())
-  }
-
-  async function handleWordsEdited(next: WordTimingEntry[]) {
-    setWords(next)
-    if (selectedFile && playback.kind === 'audio') {
-      const timed = next.filter((w) => w.endTime > w.startTime)
-      if (timed.length > 0) {
-        const song = buildSongFromTimedWords({
-          id: `manual-${selectedFile.name}-${selectedFile.size}`,
-          title: title.trim() || selectedFile.name.replace(/\.[^.]+$/, ''),
-          artist: artist.trim(),
-          durationSec: playback.duration,
-          words: timed,
-          timingMethod: 'manual-timing',
-          alignmentStatus: 'manual-ready',
-        })
-        await updateActiveSongTimings(song, {
-          timingMethod: 'manual-timing',
-          alignmentStatus: 'manual-ready',
-          alignmentMessage: `Manual Timing · ${timed.length} timed words active.`,
-        })
+      } catch (err) {
+        console.error('Failed to save constellation:', err)
       }
     }
   }
 
-  async function handleLoadSaved(item: LocalSavedConstellation) {
-    setTitle(item.title)
-    setArtist(item.artist)
-    setLyricsText(item.lyricsText)
-    setWords(item.words)
-    setTimingTab(item.timingMethod === 'accurate-alignment' ? 'accurate' : 'manual')
-    setError(null)
-
-    if (selectedFile) {
-      const song = buildSongFromTimedWords({
-        id: item.id,
-        title: item.title,
-        artist: item.artist,
-        durationSec: playback.duration,
-        words: item.words,
-        timingMethod: item.timingMethod,
-        alignmentStatus: item.timingMethod === 'accurate-alignment' ? 'aligned' : 'manual-ready',
-      })
-      await attachAudioWithSong({
-        file: selectedFile,
-        song,
-        timingMethod: item.timingMethod,
-        alignmentStatus: item.timingMethod === 'accurate-alignment' ? 'aligned' : 'manual-ready',
-        autoPlay: true,
-        closeSheet: true,
-      })
+  async function handlePlaySaved(track: SavedTrack) {
+    setBusyTrackId(track.id)
+    setTracksError(null)
+    const savedYtId = extractYouTubeVideoId(track.youtubeUrl || track.videoId)
+    if (savedYtId) {
+      setSourceMode('youtube')
+      setYoutubeUrl(track.youtubeUrl)
+      setLrc(track.lrcContent)
+      setTitle(track.title)
+      const outcome = await connectYoutube(track.youtubeUrl, track.lrcContent, track.title)
+      if (outcome.error) setTracksError(outcome.error)
+      else if (outcome.acquisition) {
+        setCandidates(outcome.acquisition.candidates)
+        setStatusNote(outcome.acquisition.message)
+      }
+    } else if (track.lrcContent.trim()) {
+      setLrc(track.lrcContent)
+      setTitle(track.title)
+      const message = await applyTimedLyricsOnly(track.lrcContent, track.title)
+      if (message) setTracksError(message)
     } else {
-      setStatusNote(
-        `Loaded lyrics and ${item.words.length} timestamps for "${item.title}". Select the matching audio file above to play.`,
-      )
+      setTracksError('This entry has no YouTube URL or timed lyrics. Select a local audio file below to play.')
+    }
+    setBusyTrackId(null)
+  }
+
+  async function handleDeleteSaved(trackId: number) {
+    setBusyTrackId(trackId)
+    setTracksError(null)
+    try {
+      const token = await getToken()
+      if (!token) return
+      const res = await fetch(`/api/tracks/${trackId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(body.error || 'Could not remove this item.')
+      }
+      setTracks((prev) => prev.filter((t) => t.id !== trackId))
+    } catch (err) {
+      setTracksError(err instanceof Error ? err.message : 'Could not remove this item.')
+    } finally {
+      setBusyTrackId(null)
     }
   }
 
-  function handleDeleteSaved(id: string) {
-    const next = savedTracks.filter((t) => t.id !== id)
-    writeLocalTracks(next)
-    setSavedTracks(next)
-  }
-
-  const parsedWordCount = words.length
-  const parsedLineCount = words.length > 0 ? words[words.length - 1].lineId : 0
-
   return (
-    <SheetFrame title="Audio & Lyric Sync" onClose={close}>
+    <SheetFrame title="Music" onClose={close}>
       <div className="flex flex-col gap-8">
         {playback.kind && (
           <div className="flex flex-col gap-1 rounded-xl border border-star-glow/15 bg-void-black/40 p-4 text-sm text-stellar-white/80">
-            <p className="truncate font-medium text-stellar-white">{`Now playing: ${playback.title}`}</p>
-            <p className="text-xs text-star-glow/90">{snap.alignmentMessage}</p>
+            <p>
+              {'Now playing: '}
+              <span className="text-stellar-white">{playback.title}</span>
+            </p>
+            {snap.acquisitionMessage && (
+              <p className="text-xs text-star-glow/90">
+                {snap.acquisitionMessage}
+                {snap.providerName !== 'none' ? ` · ${snap.providerName}` : ''}
+                {snap.timestampType !== 'none' ? ` · ${snap.timestampType}-level` : ''}
+              </p>
+            )}
           </div>
         )}
 
-        {/* METHOD C — DEMO TIMING */}
         <section aria-labelledby="demo-heading" className="flex flex-col gap-3">
           <h3 id="demo-heading" className="font-heading text-xl font-normal tracking-tight">
-            Method C · Built-in Demo Timing
+            {'Built-in demos'}
           </h3>
           <p className="text-sm leading-relaxed text-stellar-white/70">
-            Original Web Audio arrangements with beat-locked melodic voices and pre-authored word timestamps. Zero external APIs or keys required.
+            {'Original ambient arrangements synthesized live with Web Audio and synchronized word-by-word without external API credentials.'}
           </p>
           <div className="flex flex-col gap-2.5">
             {DEMO_SONGS.map((demo, index) => {
@@ -334,8 +345,8 @@ function MediaSheetPanel() {
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-stellar-white">{demo.title}</p>
-                    <p className="text-xs text-stellar-white/60 tabular-nums">
-                      {`${demo.artist} · Demo Timing · ${demo.words.length} words · ${formatDuration(demo.durationSec)}`}
+                    <p className="text-xs text-stellar-white/60">
+                      {demo.artist} · {demo.words.length} words · {formatDuration(demo.durationSec)}
                     </p>
                   </div>
                   <button
@@ -352,240 +363,367 @@ function MediaSheetPanel() {
           </div>
         </section>
 
-        {/* STEP 1 & 2 — UPLOAD AUDIO + PASTE PLAIN LYRICS */}
-        <section aria-labelledby="custom-sync-heading" className="flex flex-col gap-4">
-          <h3 id="custom-sync-heading" className="font-heading text-xl font-normal tracking-tight">
-            Upload Audio & Plain Lyrics
+        <section aria-labelledby="audio-import-heading" className="flex flex-col gap-3">
+          <h3 id="audio-import-heading" className="font-heading text-xl font-normal tracking-tight">
+            {'Import audio & lyric acquisition'}
           </h3>
           <p className="text-sm leading-relaxed text-stellar-white/70">
-            Upload an MP3, WAV, or supported audio file and paste complete plain lyrics—no LRC or SRT files needed.
+            {'Import audio from YouTube or a local audio file, search synchronised timed lyrics by title and artist, paste Enhanced LRC (<mm:ss.xx> word), or run optional authorised alignment on local files.'}
           </p>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={fileId} className="text-sm text-stellar-white/80">
-              1. Audio file (MP3, WAV, OGG, M4A, FLAC)
-            </label>
-            <label
-              htmlFor={fileId}
-              className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-star-glow/30 bg-void-black/50 px-3.5 py-3 text-sm text-stellar-white/80 transition hover:border-star-glow"
+          <div role="tablist" aria-label="Audio source" className="grid grid-cols-2 gap-2 rounded-xl border border-star-glow/20 bg-void-black/50 p-1">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceMode === 'youtube'}
+              onClick={() => setSourceMode('youtube')}
+              className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                sourceMode === 'youtube'
+                  ? 'bg-star-glow/20 text-stellar-white ring-1 ring-star-glow/50'
+                  : 'text-stellar-white/65 hover:text-stellar-white'
+              }`}
             >
-              <span className="truncate">
-                {selectedFile ? selectedFile.name : 'Choose an audio file...'}
-              </span>
-              <Upload className="size-4 shrink-0 text-star-glow" aria-hidden="true" />
-              <input
-                id={fileId}
-                type="file"
-                accept="audio/*"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null
-                  setSelectedFile(file)
-                  setError(null)
-                  if (file && !title.trim()) {
-                    setTitle(file.name.replace(/\.[^.]+$/, ''))
-                  }
-                }}
-              />
-            </label>
+              <Link2 className="size-3.5" aria-hidden="true" />
+              <span>{'Import from YouTube'}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceMode === 'local'}
+              onClick={() => setSourceMode('local')}
+              className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                sourceMode === 'local'
+                  ? 'bg-star-glow/20 text-stellar-white ring-1 ring-star-glow/50'
+                  : 'text-stellar-white/65 hover:text-stellar-white'
+              }`}
+            >
+              <Upload className="size-3.5" aria-hidden="true" />
+              <span>{'Local audio file'}</span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={titleId} className="text-sm text-stellar-white/80">
-                Track title
-              </label>
-              <input
-                id={titleId}
-                type="text"
-                maxLength={180}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Song title"
-                className={FIELD}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={artistId} className="text-sm text-stellar-white/80">
-                Artist
-              </label>
-              <input
-                id={artistId}
-                type="text"
-                maxLength={180}
-                value={artist}
-                onChange={(event) => setArtist(event.target.value)}
-                placeholder="Artist name (optional)"
-                className={FIELD}
-              />
-            </div>
-          </div>
+          <form onSubmit={handleAudioImportSubmit} className="flex flex-col gap-3">
+            {sourceMode === 'youtube' ? (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={youtubeId} className="text-sm text-stellar-white/80">
+                  {'YouTube URL or video ID (audio only — keeps 3D cosmos unobstructed)'}
+                </label>
+                <input
+                  id={youtubeId}
+                  type="text"
+                  maxLength={500}
+                  value={youtubeUrl}
+                  onChange={(event) => setYoutubeUrl(event.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... or youtu.be/..."
+                  className={FIELD}
+                />
+              </div>
+            ) : (
+              <>
+                <label htmlFor={fileId} className="text-sm text-stellar-white/80">
+                  {'Audio file (MP3, WAV, OGG, M4A)'}
+                </label>
+                <label
+                  htmlFor={fileId}
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-star-glow/30 bg-void-black/50 px-3.5 py-3 text-sm text-stellar-white/80 transition hover:border-star-glow"
+                >
+                  <span className="truncate">
+                    {selectedFile ? selectedFile.name : 'Choose an audio file...'}
+                  </span>
+                  <Upload className="size-4 shrink-0 text-star-glow" aria-hidden="true" />
+                  <input
+                    id={fileId}
+                    type="file"
+                    accept="audio/*"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] ?? null
+                      setSelectedFile(file)
+                      if (file && !title.trim()) {
+                        setTitle(file.name.replace(/\.[^.]+$/, ''))
+                      }
+                    }}
+                  />
+                </label>
+              </>
+            )}
 
-          <div className="flex flex-col gap-1.5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={titleId} className="text-sm text-stellar-white/80">
+                  {'Track title'}
+                </label>
+                <input
+                  id={titleId}
+                  type="text"
+                  maxLength={180}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Song title for matching"
+                  className={FIELD}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={artistId} className="text-sm text-stellar-white/80">
+                  {'Artist (for match verification)'}
+                </label>
+                <input
+                  id={artistId}
+                  type="text"
+                  maxLength={180}
+                  value={artist}
+                  onChange={(event) => setArtist(event.target.value)}
+                  placeholder="Artist name"
+                  className={FIELD}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleSearchTimedLyrics()}
+              disabled={searchingLyrics}
+              className={SECONDARY_BUTTON}
+            >
+              <Search className="size-3.5" aria-hidden="true" />
+              <span>{searchingLyrics ? 'Searching timed lyrics...' : 'Method A: Search timed lyrics'}</span>
+            </button>
+
+            {candidates.length > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl border border-star-glow/20 bg-void-black/50 p-3">
+                <p className="text-xs font-medium text-star-glow">
+                  {`Track matches (${candidates.length}) — verify and select:`}
+                </p>
+                <ul className="flex max-h-44 flex-col gap-2 overflow-y-auto">
+                  {candidates.map((candidate) => (
+                    <li
+                      key={candidate.candidateId}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-deep-navy/60 px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium text-stellar-white">
+                          {candidate.title}
+                          {candidate.artist ? ` — ${candidate.artist}` : ''}
+                        </p>
+                        <p className="truncate text-[11px] text-stellar-white/60">
+                          {`${Math.round(candidate.matchScore * 100)}% match · ${candidate.timestampType}-level · ${formatDuration(candidate.duration)}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleSelectCandidate(candidate)}
+                        className={SECONDARY_BUTTON}
+                      >
+                        <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                        <span>{'Use'}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor={lyricsId} className="text-sm text-stellar-white/80">
-                2. Paste complete lyrics
+              <label htmlFor={lrcId} className="text-sm text-stellar-white/80">
+                {'Timed lyrics (Enhanced word LRC or standard .lrc)'}
               </label>
-              <span className="text-xs text-stellar-white/55 tabular-nums">
-                {`${parsedWordCount} words · ${parsedLineCount} lines`}
-              </span>
+              <label
+                htmlFor={lrcFileId}
+                className="cursor-pointer rounded-lg border border-star-glow/25 px-2.5 py-1 text-xs font-medium text-star-glow transition hover:border-star-glow hover:bg-star-glow/10"
+              >
+                {'Upload .lrc'}
+                <input
+                  id={lrcFileId}
+                  type="file"
+                  accept=".lrc,.txt,text/plain"
+                  className="sr-only"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    const content = await file.text()
+                    setLrc(content)
+                    setError(null)
+                    if (!title.trim()) {
+                      setTitle(file.name.replace(/\.[^.]+$/, ''))
+                    }
+                    event.target.value = ''
+                  }}
+                />
+              </label>
             </div>
             <textarea
-              id={lyricsId}
+              id={lrcId}
               rows={5}
-              value={lyricsText}
-              onChange={(event) => setLyricsText(event.target.value)}
-              placeholder={'Somewhere over the rainbow\nWay up high\nThere is a land that I heard of\nOnce in a lullaby'}
-              className={`${FIELD} leading-relaxed`}
+              value={lrc}
+              onChange={(event) => setLrc(event.target.value)}
+              placeholder={'[00:04.20] Somewhere over the rainbow\nor\n[00:04.20] <00:04.20> Somewhere <00:04.90> over <00:05.50> the <00:05.80> rainbow'}
+              className={`${FIELD} font-mono text-xs`}
             />
+
+            {sourceMode === 'local' ? (
+              <div className="flex flex-col gap-2.5 rounded-xl border border-star-glow/15 bg-void-black/45 p-3">
+                <p className="text-xs font-medium text-stellar-white/85">
+                  {'Method B: Authorised audio transcription & word alignment (optional)'}
+                </p>
+                <label htmlFor={authCheckId} className="flex items-start gap-2 text-xs text-stellar-white/75">
+                  <input
+                    id={authCheckId}
+                    type="checkbox"
+                    checked={authorizedTranscription}
+                    onChange={(event) => setAuthorizedTranscription(event.target.checked)}
+                    className="mt-0.5 size-4 shrink-0 accent-star-glow"
+                  />
+                  <span>{'I confirm I own or am authorised to transcribe and align this audio file.'}</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={transcribing || !selectedFile || !authorizedTranscription}
+                  onClick={() => void handleTranscribeAudio()}
+                  className={SECONDARY_BUTTON}
+                >
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  <span>{transcribing ? 'Transcribing & aligning...' : 'Transcribe & align audio'}</span>
+                </button>
+              </div>
+            ) : (
+              <p className="rounded-xl border border-star-glow/15 bg-void-black/35 px-3 py-2 text-xs text-stellar-white/65">
+                {'YouTube streams play audio-only behind the 3D universe and synchronise via Method A timed lyrics search or pasted LRC. Direct audio transcription applies only to uploaded local audio files.'}
+              </p>
+            )}
+
+            {user && (
+              <label htmlFor={saveId} className="flex items-center gap-2.5 text-sm text-stellar-white/85">
+                <input
+                  id={saveId}
+                  type="checkbox"
+                  checked={saveToLibrary}
+                  onChange={(event) => setSaveToLibrary(event.target.checked)}
+                  className="size-4 accent-star-glow"
+                />
+                <span>{'Save track & lyrics to my library'}</span>
+              </label>
+            )}
+
+            {statusNote && (
+              <p className="text-xs text-star-glow">{statusNote}</p>
+            )}
+
+            {error && (
+              <p role="alert" className="text-sm text-red-300">
+                {error}
+              </p>
+            )}
+
+            <button type="submit" className={PRIMARY_BUTTON} disabled={pending}>
+              {pending
+                ? 'Loading audio...'
+                : sourceMode === 'youtube' && youtubeUrl.trim()
+                  ? 'Import YouTube audio'
+                  : sourceMode === 'local' && selectedFile
+                    ? 'Play local audio'
+                    : 'Apply timed lyrics'}
+            </button>
+          </form>
+        </section>
+
+        <section aria-labelledby="library-heading" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <h3 id="library-heading" className="font-heading text-xl font-normal tracking-tight">
+              {'Saved library'}
+            </h3>
+            {user && (
+              <button type="button" onClick={() => void signOut()} className={SECONDARY_BUTTON}>
+                {'Sign out'}
+              </button>
+            )}
           </div>
 
-          {/* TIMING METHOD TABS */}
-          <div
-            role="tablist"
-            aria-label="Synchronization method"
-            className="grid grid-cols-2 gap-2 rounded-xl border border-star-glow/20 bg-void-black/50 p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={timingTab === 'accurate'}
-              onClick={() => setTimingTab('accurate')}
-              className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition ${
-                timingTab === 'accurate'
-                  ? 'bg-star-glow/20 text-stellar-white ring-1 ring-star-glow/50'
-                  : 'text-stellar-white/65 hover:text-stellar-white'
-              }`}
-            >
-              Method A · Accurate Alignment
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={timingTab === 'manual'}
-              onClick={() => setTimingTab('manual')}
-              className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition ${
-                timingTab === 'manual'
-                  ? 'bg-star-glow/20 text-stellar-white ring-1 ring-star-glow/50'
-                  : 'text-stellar-white/65 hover:text-stellar-white'
-              }`}
-            >
-              Method B · Manual Timing
-            </button>
-          </div>
-
-          {timingTab === 'accurate' ? (
-            <div className="flex flex-col gap-3 rounded-xl border border-star-glow/20 bg-void-black/45 p-4">
-              <p className="text-sm font-medium text-stellar-white">
-                Local Speech Recognition & Forced Alignment
+          {!user ? (
+            <div className="flex flex-col gap-3 rounded-xl border border-star-glow/15 bg-void-black/40 p-4">
+              <p className="text-sm leading-relaxed text-stellar-white/70">
+                {'Sign in with Google to save custom LRC lyrics and universe preferences across sessions.'}
               </p>
-              <p className="text-xs leading-relaxed text-stellar-white/65">
-                Decodes your uploaded audio into 16 kHz mono PCM and aligns your pasted lyrics using local browser speech recognition (zero paid APIs or keys). If speech recognition cannot isolate sung words, switch to Method B (Manual Timing).
-              </p>
-              {alignmentProgress && <p className="text-xs text-star-glow">{alignmentProgress}</p>}
+              {authError && (
+                <p role="alert" className="text-sm text-red-300">
+                  {authError}
+                </p>
+              )}
               <button
                 type="button"
-                disabled={aligning || !selectedFile || parsedWordCount === 0}
-                onClick={() => void handleRunAccurateAlignment()}
                 className={PRIMARY_BUTTON}
+                disabled={signingIn}
+                onClick={() => void signInWithGoogle()}
               >
-                <Cpu className="size-4" aria-hidden="true" />
-                <span>{aligning ? 'Aligning words...' : 'Align Lyrics & Launch Constellation'}</span>
+                {signingIn ? 'Signing in...' : 'Sign in with Google'}
               </button>
             </div>
           ) : (
-            <ManualTimingEditor
-              audioFile={selectedFile}
-              lyricsText={lyricsText}
-              words={words}
-              onChangeWords={(next) => void handleWordsEdited(next)}
-              onEnsureAudioAttached={ensureAudioAttached}
-              onPreviewSync={handlePreviewManualSync}
-            />
-          )}
+            <div className="flex flex-col gap-3 rounded-xl border border-star-glow/15 bg-void-black/40 p-4">
+              <p className="truncate text-xs text-stellar-white/60">
+                {'Signed in as '}
+                <span className="text-stellar-white/90">{user.email || user.displayName}</span>
+              </p>
 
-          {statusNote && <p className="text-xs text-star-glow">{statusNote}</p>}
-          {error && (
-            <p role="alert" className="text-sm text-red-300">
-              {error}
-            </p>
-          )}
-        </section>
+              {tracksError && (
+                <p role="alert" className="text-sm text-red-300">
+                  {tracksError}
+                </p>
+              )}
 
-        {/* LOCAL SAVED CONSTELLATIONS */}
-        <section aria-labelledby="saved-heading" className="flex flex-col gap-3">
-          <h3 id="saved-heading" className="font-heading text-xl font-normal tracking-tight">
-            Saved Constellations
-          </h3>
-          {savedTracks.length === 0 ? (
-            <p className="text-sm text-stellar-white/60">
-              Aligned or manually timed tracks you launch are saved here automatically in your browser.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {savedTracks.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-void-black/50 px-3 py-2.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-stellar-white">{item.title}</p>
-                    <p className="truncate text-xs text-stellar-white/55 tabular-nums">
-                      {`${item.timingMethod === 'accurate-alignment' ? 'Accurate Alignment' : 'Manual Timing'} · ${item.words.length} words`}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void handleLoadSaved(item)}
-                      className={SECONDARY_BUTTON}
+              {tracksLoading ? (
+                <p className="text-sm text-stellar-white/60">{'Loading saved constellations...'}</p>
+              ) : tracks.length === 0 ? (
+                <p className="text-sm text-stellar-white/60">
+                  {'No saved lyrics yet. Load local audio or LRC lyrics above with Save enabled.'}
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {tracks.map((track) => (
+                    <li
+                      key={track.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-void-black/50 px-3 py-2.5"
                     >
-                      <Sparkles className="size-3.5" aria-hidden="true" />
-                      <span>Load</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${item.title}`}
-                      onClick={() => handleDeleteSaved(item.id)}
-                      className="grid size-8 place-items-center rounded-full text-stellar-white/60 transition hover:bg-white/10 hover:text-red-300"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-stellar-white">{track.title}</p>
+                        <p className="truncate text-xs text-stellar-white/55">
+                          {extractYouTubeVideoId(track.youtubeUrl || track.videoId)
+                            ? track.lrcContent.trim()
+                              ? 'YouTube audio · Timed LRC'
+                              : 'YouTube audio'
+                            : track.lrcContent.trim()
+                              ? 'Timed LRC lyrics'
+                              : 'Saved entry'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busyTrackId === track.id}
+                          onClick={() => void handlePlaySaved(track)}
+                          className={SECONDARY_BUTTON}
+                        >
+                          {busyTrackId === track.id ? 'Loading...' : 'Load'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${track.title}`}
+                          disabled={busyTrackId === track.id}
+                          onClick={() => void handleDeleteSaved(track.id)}
+                          className="grid size-8 place-items-center rounded-full text-stellar-white/60 transition hover:bg-white/10 hover:text-red-300 disabled:opacity-40"
+                        >
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </section>
       </div>
     </SheetFrame>
   )
-}
-
-function readLocalTracks(): LocalSavedConstellation[] {
-  if (typeof window === 'undefined') return []
-  try {
-    const raw = window.localStorage.getItem(LOCAL_SAVED_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-function writeLocalTracks(tracks: LocalSavedConstellation[]) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(tracks.slice(0, 20)))
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function saveTrackLocally(entry: LocalSavedConstellation) {
-  const existing = readLocalTracks().filter((item) => item.id !== entry.id)
-  writeLocalTracks([entry, ...existing])
 }
 
 function formatDuration(seconds: number | null) {
