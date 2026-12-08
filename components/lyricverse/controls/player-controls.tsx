@@ -13,10 +13,13 @@ import {
   Settings2,
   SkipBack,
   SkipForward,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react'
+import { MODES } from '@/lib/lyricverse/constellation/layout'
+import { MODE_LABELS } from '@/lib/lyricverse/constellation/palettes'
 import {
   exitExperience,
   nextTrack,
@@ -56,6 +59,12 @@ export function PlayerControls() {
     void setVolume(0)
   }
 
+  function cycleConstellationMode() {
+    const idx = MODES.indexOf(ui.mode)
+    const nextMode = MODES[(idx + 1) % MODES.length]
+    void updateUi({ mode: nextMode })
+  }
+
   return (
     <>
       <button
@@ -79,9 +88,10 @@ export function PlayerControls() {
         <div className="flex w-full max-w-2xl flex-col gap-3 rounded-3xl border border-white/10 bg-void-black/80 px-4 py-3 shadow-2xl md:px-6">
           <div className="flex items-center justify-between gap-3 text-xs text-stellar-white/70">
             <p className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate text-stellar-white">{playback.title || 'No source playing'}</span>
+              <span className="truncate font-medium text-stellar-white">{playback.title || 'No source playing'}</span>
+              {song.artist && <span className="truncate text-stellar-white/55">{`· ${song.artist}`}</span>}
               {playback.kind && (
-                <span className="shrink-0 text-star-glow/80">
+                <span className="hidden shrink-0 text-star-glow/80 sm:inline">
                   {playback.kind === 'demo'
                     ? 'Built-in demo'
                     : playback.kind === 'youtube'
@@ -118,6 +128,16 @@ export function PlayerControls() {
               <ControlButton label="Restart track" disabled={!hasSource} onClick={() => void restartPlayback()}>
                 <RotateCcw />
               </ControlButton>
+              <button
+                type="button"
+                aria-label={`Switch constellation mode (${MODE_LABELS[ui.mode]})`}
+                title={`Mode: ${MODE_LABELS[ui.mode]}`}
+                onClick={cycleConstellationMode}
+                className="flex h-10 items-center gap-1.5 rounded-full border border-white/10 px-2.5 text-xs text-stellar-white/80 transition hover:border-star-glow/40 hover:bg-white/5 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
+              >
+                <Sparkles className="size-3.5 text-star-glow" aria-hidden="true" />
+                <span className="hidden sm:inline">{MODE_LABELS[ui.mode]}</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-1 md:gap-1.5">
@@ -173,7 +193,7 @@ export function PlayerControls() {
                 {muted ? <VolumeX /> : <Volume2 />}
               </ControlButton>
               <ControlButton
-                label={ui.lyricsVisible ? 'Hide lyrics' : 'Show lyrics'}
+                label={ui.lyricsVisible ? 'Hide constellation labels' : 'Show constellation labels'}
                 pressed={ui.lyricsVisible}
                 onClick={() => void updateUi({ lyricsVisible: !ui.lyricsVisible })}
               >

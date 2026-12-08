@@ -1,4 +1,4 @@
-/** Stars are billboarded in view space with a 4-point starburst and halo ring on active words. */
+/** Stars start as a tiny pinpoint of light, expand into a 4-point starburst + halo on active words, and remain visible. */
 export const STAR_VERTEX = /* glsl */ `
   attribute vec4 aState;
   attribute vec3 aColor;
@@ -12,14 +12,14 @@ export const STAR_VERTEX = /* glsl */ `
     vUv = uv;
     vColor = aColor;
     vHalo = aState.z;
-    vIntensity = aState.y + aState.z * 0.95;
-    float size = uScale * (0.28 + aState.y * 0.42 + aState.z * 1.45);
+    float appear = clamp(aState.y * 1.6, 0.0, 1.0);
+    vIntensity = aState.y + aState.z * 1.15;
+    float size = uScale * appear * (0.14 + aState.y * 0.52 + aState.z * 1.55);
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     center.xy += position.xy * size * 2.0;
     gl_Position = projectionMatrix * center;
   }
 `
-
 
 export const STAR_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
@@ -33,18 +33,18 @@ export const STAR_FRAGMENT = /* glsl */ `
     if (d > 1.0) discard;
 
     float core = exp(-d * d * 48.0);
-    float glow = exp(-d * 4.2) * 0.42;
+    float glow = exp(-d * 4.0) * 0.48;
 
-    float rayX = exp(-abs(p.y) * 28.0) * exp(-abs(p.x) * 2.8);
-    float rayY = exp(-abs(p.x) * 28.0) * exp(-abs(p.y) * 2.8);
-    float starburst = (rayX + rayY) * vHalo * 0.95;
+    float rayX = exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 2.6);
+    float rayY = exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 2.6);
+    float starburst = (rayX + rayY) * (0.18 + vHalo * 0.95);
 
     float ring = exp(-pow((d - 0.42) * 16.0, 2.0)) * vHalo * 0.85;
 
-    float alpha = (core + glow) * vIntensity + starburst + ring;
+    float alpha = (core + glow) * vIntensity + starburst * clamp(vIntensity, 0.0, 1.0) + ring;
     if (alpha < 0.004) discard;
 
-    float whiteMix = clamp(core * 0.78 + starburst * 0.85 + ring * 0.55, 0.0, 1.0);
+    float whiteMix = clamp(core * 0.8 + starburst * 0.85 + ring * 0.55, 0.0, 1.0);
     vec3 color = mix(vColor, vec3(1.0), whiteMix);
     gl_FragColor = vec4(color, min(alpha, 1.0));
   }
@@ -109,11 +109,11 @@ export const LABEL_VERTEX = /* glsl */ `
     vAtlasUv = mix(aCell.xy, aCell.zw, uv);
     vColor = aColor;
     vHalo = aState.z;
-    float activeLift = mix(0.72, 1.0, clamp(aState.z, 0.0, 1.0));
+    float activeLift = mix(0.78, 1.0, clamp(aState.z, 0.0, 1.0));
     vAlpha = aState.x * uLabels * activeLift;
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    center.y -= 0.22 + aState.z * 0.1;
-    center.xy += position.xy * aSize * (0.96 + aState.z * 0.2);
+    center.y -= 0.24 + aState.z * 0.1;
+    center.xy += position.xy * aSize * (0.96 + aState.z * 0.24);
     gl_Position = projectionMatrix * center;
   }
 `
@@ -129,15 +129,15 @@ export const LABEL_FRAGMENT = /* glsl */ `
     vec4 glyph = texture2D(uAtlas, vAtlasUv);
     float alpha = glyph.a * vAlpha;
     if (alpha < 0.01) discard;
-    vec3 tint = mix(vColor, vec3(1.0), 0.55 + vHalo * 0.4);
+    vec3 tint = mix(vColor, vec3(1.0), 0.58 + vHalo * 0.42);
     gl_FragColor = vec4(tint, alpha);
   }
 `
 
 /**
- * Constellation lines are a pure function of the clock: each edge appears when its
- * newer word starts, carries one light pulse toward that word, then settles to a
- * visible base. Seeking therefore restores the exact line state without bookkeeping.
+ * Chronological connection lines grow smoothly from the previous star (aAlong=0)
+ * to the newly revealed star (aAlong=1) as light travels between them, then remain
+ * permanently visible in the growing constellation.
  */
 export const LINE_VERTEX = /* glsl */ `
   attribute float aStart;
@@ -145,16 +145,22 @@ export const LINE_VERTEX = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   varying float vAlpha;
+  varying float vAlong;
+  varying float vReveal;
+  varying float vPulse;
 
   void main() {
     float age = uTime - aStart;
-    float appear = smoothstep(0.0, 0.25, age);
-    float settle = smoothstep(0.0, 8.0, age);
-    float base = mix(0.62, 0.32, settle);
-    float travel = clamp(age / 0.9, 0.0, 1.0);
-    float pulse = exp(-pow((aAlong - travel) * 11.0, 2.0))
-      * (1.0 - smoothstep(0.9, 1.6, age))
+    vAlong = aAlong;
+    vReveal = clamp(age / 0.48, 0.0, 1.0);
+    float appear = smoothstep(0.0, 0.12, age);
+    float settle = smoothstep(0.0, 7.5, age);
+    float base = mix(0.72, 0.36, settle);
+    float travel = clamp(age / 0.95, 0.0, 1.0);
+    float pulse = exp(-pow((aAlong - travel) * 9.5, 2.0))
+      * (1.0 - smoothstep(0.95, 1.5, age))
       * step(0.0, age);
+    vPulse = pulse;
     vAlpha = uOpacity * appear * (base + pulse * 0.95);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
@@ -163,10 +169,46 @@ export const LINE_VERTEX = /* glsl */ `
 export const LINE_FRAGMENT = /* glsl */ `
   uniform vec3 uColor;
   varying float vAlpha;
+  varying float vAlong;
+  varying float vReveal;
+  varying float vPulse;
 
   void main() {
+    if (vAlong > vReveal) discard;
     if (vAlpha < 0.003) discard;
-    gl_FragColor = vec4(uColor, vAlpha);
+    vec3 color = mix(uColor, vec3(1.0), clamp(vPulse * 0.85, 0.0, 1.0));
+    gl_FragColor = vec4(color, min(vAlpha, 1.0));
+  }
+`
+
+/** Additive soft glow point shader used for per-word star bursts and edge traveler particles. */
+export const TRAVELER_VERTEX = /* glsl */ `
+  attribute float aAlpha;
+  attribute float aSize;
+  uniform float uPixelRatio;
+  varying float vAlpha;
+
+  void main() {
+    vAlpha = aAlpha;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    float dist = max(-mvPosition.z, 1.0);
+    gl_PointSize = clamp((aSize * uPixelRatio * 96.0) / dist, 1.0, 26.0);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`
+
+export const TRAVELER_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  varying float vAlpha;
+
+  void main() {
+    if (vAlpha < 0.004) discard;
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    if (d > 1.0) discard;
+    float core = exp(-d * d * 12.0);
+    float glow = exp(-d * 3.0) * 0.45;
+    vec3 color = mix(uColor, vec3(1.0), core * 0.85);
+    gl_FragColor = vec4(color, min((core + glow) * vAlpha, 1.0));
   }
 `
 

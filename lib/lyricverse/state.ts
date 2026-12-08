@@ -55,7 +55,7 @@ export const DEFAULT_EFFECTS: EffectSettings = {
 
 export const DEFAULT_UI: UiState = {
   phase: 'intro',
-  mode: 'sequential',
+  mode: 'organic',
   theme: 'deep-space',
   quality: 'auto',
   reduceMotion: null,

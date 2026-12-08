@@ -126,16 +126,17 @@ export const PALETTES: Record<ThemeId, Palette> = {
 export const THEME_IDS = Object.keys(PALETTES) as ThemeId[]
 
 export const MODE_LABELS: Record<ConstellationMode, string> = {
-  sequential: 'Sequential',
-  organic: 'Organic',
-  wave: 'Wave',
-  galaxy: 'Galaxy',
+  organic: 'Organic Constellation',
+  galaxy: 'Spiral Galaxy',
+  wave: 'Wave Constellation',
+  sequential: 'Galaxy Expansion',
 }
 
 /** Camera distance keeps each mode's constellation framed and readable. */
 export const MODE_CAMERA_DISTANCE: Record<ConstellationMode, number> = {
-  sequential: 15,
-  organic: 19,
-  wave: 17,
+  organic: 17,
   galaxy: 21,
+  wave: 18,
+  sequential: 19,
 }
+

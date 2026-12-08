@@ -83,7 +83,7 @@ export function createConstellationModel(song: Song): ConstellationModel {
     wordCount,
     layout,
     atlas,
-    positions: layout.targets.sequential.slice(),
+    positions: layout.targets.organic.slice(),
     displaced: new Float32Array(wordCount * 3),
     states: new Float32Array(wordCount * WORD_STATE_STRIDE),
     colors: new Float32Array(wordCount * 3),

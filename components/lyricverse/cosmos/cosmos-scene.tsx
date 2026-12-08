@@ -6,28 +6,19 @@ import gsap from 'gsap'
 import * as THREE from 'three'
 import { MODE_CAMERA_DISTANCE } from '@/lib/lyricverse/constellation/palettes'
 import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
-import { Aurora, FloatingObjects, LightWaves, Nebula, ShootingStars, Starfield } from './atmosphere'
+import { Aurora, FloatingObjects, LightWaves, Nebula, ShootingStars, Starfield } from './CosmicEnvironment'
 import { ConstellationRenderer } from './constellation-renderer'
-import { cameraMomentAt } from './camera-path'
+import { cameraMomentAt } from './CameraChoreography'
 import type { ConstellationModel } from './constellation-buffers'
 import type { CosmosSettings, GestureState } from './types'
 
 const ENTRANCE_DISTANCE = 12
-const ORBIT_RADIUS_X = 2.6
-const ORBIT_RADIUS_Y = 0.8
+const ORBIT_RADIUS_X = 2.8
+const ORBIT_RADIUS_Y = 0.85
 const FOCUS_FALLBACK = new THREE.Vector3(0, 0, -2)
 
 export function CosmosScene({ settings, gesture }: { settings: CosmosSettings; gesture: GestureState }) {
   const { palette, quality, effects, reduceMotion, animationIntensity, model } = settings
-
-  useEffect(() => {
-    console.log('[LYRICVERSE] CosmosScene mounted', {
-      dustStars: quality.dustStars,
-      nebulaLayers: quality.nebulaLayers,
-      effects,
-      hasConstellationModel: Boolean(model),
-    })
-  }, [quality.dustStars, quality.nebulaLayers, effects, model])
 
   return (
     <>
@@ -66,6 +57,7 @@ function CameraRig({ settings, gesture }: { settings: CosmosSettings; gesture: G
   const lookAt = useRef(new THREE.Vector3(0, 0, -2))
   const eye = useRef(new THREE.Vector3(0, 0, 15))
   const focusTarget = useRef(new THREE.Vector3())
+  const wordPos = useRef(new THREE.Vector3())
 
   useEffect(() => {
     const dolly = gsap.fromTo(entrance.current, { value: 1 }, { value: 0, duration: 4.2, ease: 'power3.out' })
@@ -85,10 +77,24 @@ function CameraRig({ settings, gesture }: { settings: CosmosSettings; gesture: G
 
     zoom.current = THREE.MathUtils.damp(zoom.current, gesture.zoomTarget, 2.2, dt)
 
-    if (moment.followLine && model && moment.lineIndex >= 0) {
-      const range = model.lineRanges[moment.lineIndex]
-      if (range && range.to >= 0) {
-        averagePosition(model, range.from, range.to, focusTarget.current)
+    if (model && model.wordCount > 0) {
+      if (moment.targetMode === 'first-word') {
+        const p = model.displaced
+        focusTarget.current.set(p[0], p[1], p[2])
+      } else if (moment.targetMode === 'full-constellation') {
+        averagePosition(model, 0, model.wordCount - 1, focusTarget.current)
+      } else if (moment.followLine && moment.lineIndex >= 0) {
+        const range = model.lineRanges[moment.lineIndex]
+        if (range && range.to >= 0) {
+          averagePosition(model, range.from, range.to, focusTarget.current)
+          if (moment.wordIndex >= 0 && moment.wordIndex < model.wordCount) {
+            const wo = moment.wordIndex * 3
+            wordPos.current.set(model.displaced[wo], model.displaced[wo + 1], model.displaced[wo + 2])
+            focusTarget.current.lerp(wordPos.current, 0.45)
+          }
+        } else {
+          focusTarget.current.copy(FOCUS_FALLBACK)
+        }
       } else {
         focusTarget.current.copy(FOCUS_FALLBACK)
       }
@@ -96,11 +102,11 @@ function CameraRig({ settings, gesture }: { settings: CosmosSettings; gesture: G
       focusTarget.current.copy(FOCUS_FALLBACK)
     }
 
-    // Continuous subtle space drift even when playback is paused, amplified during instrumental orbit.
     const orbitAngle = elapsed * (reduceMotion ? 0.03 : 0.11)
     const orbit = Math.max(moment.orbit, 0.14) * motion
     const driftX =
       Math.sin(orbitAngle) * ORBIT_RADIUS_X * orbit +
+      moment.lateralShift * intensity +
       pointer.x * 0.9 * cameraIntensity * motion +
       gesture.dragX
     const driftY =
