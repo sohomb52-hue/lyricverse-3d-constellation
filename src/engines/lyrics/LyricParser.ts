@@ -58,7 +58,6 @@ export function parseLrc(
       const start = idx * lineDuration
       const end = (idx + 1) * lineDuration
       lyricLines.push({
-        id: idx + 1,
         start,
         end,
         text: wordsArr.join(' '),

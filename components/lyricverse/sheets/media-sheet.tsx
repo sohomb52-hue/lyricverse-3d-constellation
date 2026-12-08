@@ -21,7 +21,7 @@ import {
   type YouTubeDiscoveryResult,
 } from '@/src/engines/lyrics/YouTubeLyricDiscoveryEngine'
 import type { TimingMethod, WordTimingEntry } from '@/src/engines/lyrics/types'
-import type { LyricMatchCandidate } from '@/src/services/lyrics/lyricProvider'
+import { toEngineSong, type LyricMatchCandidate } from '@/src/services/lyrics/lyricProvider'
 import { searchTimedLyrics, selectMatchedCandidate } from '@/src/services/lyrics/timedLyricsProvider'
 import { useAuth } from '../auth/auth-context'
 import { ManualTimingEditor } from './manual-timing-editor'
@@ -221,10 +221,11 @@ function MediaSheetPanel() {
             setLrcFileName(null)
             const acquired = selectMatchedCandidate(best)
             if (acquired.track) {
+              const engineSong = toEngineSong(acquired.track, { origin: 'youtube' })
               const timingMethod: TimingMethod = acquired.track.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
-              await applyLrcToActiveSource(acquired.track, {
+              await applyLrcToActiveSource(engineSong, {
                 closeSheet: true,
-                alignmentMessage: `YouTube + ${timingMethod === 'lrc-word' ? 'Enhanced LRC' : 'Synced LRC'} (${acquired.track.words.length} words)`,
+                alignmentMessage: `YouTube + ${timingMethod === 'lrc-word' ? 'Enhanced LRC' : 'Synced LRC'} (${engineSong.words.length} words)`,
               })
             }
           }
