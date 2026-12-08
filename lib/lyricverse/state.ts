@@ -11,7 +11,7 @@ export interface PlaybackState {
   time: number
   duration: number | null
   title: string
-  kind: 'demo' | 'audio' | 'youtube' | null
+  kind: 'demo' | 'audio' | null
   error: string | null
   playbackRate: number
   activeTrackId: string

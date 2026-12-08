@@ -5,17 +5,17 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MODES } from '@/lib/lyricverse/constellation/layout'
 import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
-import { computeWindowFade, latestStartedWordIndexAt } from '@/src/engines/lyrics/WordStarEngine'
 import type { ConstellationMode } from '@/lib/lyricverse/types'
 import type { ConstellationModel, EdgeBuffers } from './constellation-buffers'
 import { LINE_FRAGMENT, LINE_VERTEX, TRAVELER_FRAGMENT, TRAVELER_VERTEX } from './shaders'
 import type { CosmosSettings } from './types'
 
-const LINE_FADE_RATE = 3.2
+const LINE_FADE_RATE = 3.6
 const TRAVELER_MAX_EDGES = 28
 const TRAVELERS_PER_EDGE = 3
 const TRAVELER_CAPACITY = TRAVELER_MAX_EDGES * TRAVELERS_PER_EDGE
-const EDGE_TRAVEL_SECONDS = 1.25
+const EDGE_TRAVEL_SECONDS = 0.95
+const LEAD_IN_SECONDS = 0.14
 
 interface ConnectionRendererProps {
   model: ConstellationModel
@@ -56,8 +56,6 @@ export function ConnectionRenderer({ model, settings }: ConnectionRendererProps)
     const time = lyricSynchronizer.getTime()
     const dt = Math.min(delta, 0.05)
     const { displaced } = model
-    const latestIdx = latestStartedWordIndexAt(song.words, time)
-    const { minVisibleIndex, trailingFade } = computeWindowFade(song.words, latestIdx, time)
 
     for (const current of MODES) {
       const handle = objects.lines[current]
@@ -66,8 +64,6 @@ export function ConnectionRenderer({ model, settings }: ConnectionRendererProps)
       handle.material.uniforms.uTime.value = time
       handle.material.uniforms.uOpacity.value = handle.fade
       handle.material.uniforms.uColor.value.set(palette.line)
-      handle.material.uniforms.uMinIndex.value = minVisibleIndex
-      handle.material.uniforms.uTrailingFade.value = trailingFade
       handle.object.visible = handle.fade > 0.003 && handle.edges.count > 0
       if (handle.object.visible) {
         writeEdgePositions(handle.edges, displaced)
@@ -81,7 +77,6 @@ export function ConnectionRenderer({ model, settings }: ConnectionRendererProps)
       activeEdges,
       displaced,
       song.words,
-      minVisibleIndex,
       time,
       palette.halo,
       pixelRatio,
@@ -108,8 +103,6 @@ function buildConnectionObjects(model: ConstellationModel, pixelRatio: number): 
         uTime: { value: 0 },
         uOpacity: { value: 0 },
         uColor: { value: new THREE.Color() },
-        uMinIndex: { value: 0 },
-        uTrailingFade: { value: 1 },
       },
       vertexShader: LINE_VERTEX,
       fragmentShader: LINE_FRAGMENT,
@@ -197,15 +190,13 @@ function writeEdgePositions(edges: EdgeBuffers, source: Float32Array) {
 }
 
 /**
- * Deterministic moving light particles along chronological connections (`prev -> curr`).
- * Computes exact positions from `time` so pause/resume and seek work cleanly.
+ * Deterministic moving light particles along chronological 2D connections (`prev -> curr`).
  */
 function updateTravelerParticles(
   pool: TravelerPool,
   edges: EdgeBuffers,
   displaced: Float32Array,
   words: { start: number }[],
-  minVisibleIndex: number,
   time: number,
   color: string,
   pixelRatio: number,
@@ -222,8 +213,7 @@ function updateTravelerParticles(
   for (let e = 0; e < edges.count && slot < TRAVELER_MAX_EDGES; e++) {
     const fromIdx = edges.pairs[e * 2]
     const toIdx = edges.pairs[e * 2 + 1]
-    if (fromIdx < minVisibleIndex) continue
-    const start = words[toIdx]?.start ?? Infinity
+    const start = (words[toIdx]?.start ?? Infinity) - LEAD_IN_SECONDS
     const age = time - start
     if (age < 0 || age > EDGE_TRAVEL_SECONDS) continue
 
@@ -236,7 +226,7 @@ function updateTravelerParticles(
 
     for (let k = 0; k < TRAVELERS_PER_EDGE; k++) {
       const idx = slot * TRAVELERS_PER_EDGE + k
-      const delay = k * 0.14
+      const delay = k * 0.12
       const localAge = age - delay
       if (localAge <= 0) continue
 

@@ -1,5 +1,5 @@
 export interface PlaybackSource {
-  readonly kind: 'demo' | 'audio' | 'youtube'
+  readonly kind: 'demo' | 'audio'
   readonly title: string
   duration(): number | null
   getTime(): number

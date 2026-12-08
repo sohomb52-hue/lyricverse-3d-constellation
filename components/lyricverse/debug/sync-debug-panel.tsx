@@ -16,6 +16,12 @@ export function SyncDebugPanel() {
   return <DevSyncDebugPanelInner />
 }
 
+const METHOD_LABEL = {
+  'accurate-alignment': 'Accurate Alignment',
+  'manual-timing': 'Manual Timing',
+  'demo-timing': 'Demo Timing',
+} as const
+
 function DevSyncDebugPanelInner() {
   const [open, setOpen] = useState(false)
   const snap = useSynchronizerSnapshot()
@@ -54,51 +60,39 @@ function DevSyncDebugPanelInner() {
 
       {open && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 border-t border-white/10 px-3.5 py-3 font-mono text-[11px] tabular-nums">
-          <dt className="text-stellar-white/55">Current track</dt>
-          <dd className="truncate text-right text-stellar-white">{snap.activeTrackTitle || '—'}</dd>
-
-          <dt className="text-stellar-white/55">Audio time</dt>
+          <dt className="text-stellar-white/55">Audio currentTime</dt>
           <dd className="text-right text-stellar-white">
             {snap.currentTime.toFixed(2)}s / {snap.duration !== null ? `${snap.duration.toFixed(2)}s` : '--'}
           </dd>
 
-          <dt className="text-stellar-white/55">Playback state</dt>
-          <dd className="text-right text-star-glow">{`${snap.status} (${snap.playbackRate}×)`}</dd>
+          <dt className="text-stellar-white/55">Timing method</dt>
+          <dd className="truncate text-right text-star-glow">{METHOD_LABEL[snap.timingMethod]}</dd>
 
-          <dt className="text-stellar-white/55">Constellation mode</dt>
-          <dd className="text-right text-stellar-white">{MODE_LABELS[snap.mode]}</dd>
+          <dt className="text-stellar-white/55">Alignment status</dt>
+          <dd className="truncate text-right text-stellar-white">{snap.alignmentStatus}</dd>
 
-          <dt className="text-stellar-white/55">Acquisition status</dt>
-          <dd className="truncate text-right text-star-glow">{snap.acquisitionStatus}</dd>
+          <dt className="text-stellar-white/55">Playback / mode</dt>
+          <dd className="text-right text-stellar-white">{`${snap.status} (${snap.playbackRate}×) · ${MODE_LABELS[snap.mode]}`}</dd>
 
-          <dt className="text-stellar-white/55">Lyrics provider</dt>
-          <dd className="truncate text-right text-stellar-white">{snap.providerName}</dd>
+          <dt className="text-stellar-white/55">Number of words</dt>
+          <dd className="text-right text-stellar-white">{snap.totalWordCount}</dd>
 
-          <dt className="text-stellar-white/55">Timestamp type</dt>
-          <dd className="text-right text-stellar-white">{snap.timestampType}</dd>
+          <dt className="text-stellar-white/55">Aligned words</dt>
+          <dd className="text-right text-stellar-white">{snap.alignedWordCount}</dd>
 
-          <dt className="text-stellar-white/55">Lines loaded</dt>
-          <dd className="text-right text-stellar-white">{snap.lineCount}</dd>
-
-          <dt className="text-stellar-white/55">Retrieved words</dt>
-          <dd className="text-right text-stellar-white">{snap.retrievedWordCount}</dd>
-
-          <dt className="text-stellar-white/55">Rendered stars</dt>
-          <dd className="text-right text-stellar-white">{snap.renderedStarCount}</dd>
-
-          <dt className="text-stellar-white/55">Connections</dt>
-          <dd className="text-right text-stellar-white">{snap.connectionCount}</dd>
-
-          <dt className="text-stellar-white/55">Active word</dt>
+          <dt className="text-stellar-white/55">Current active word</dt>
           <dd className="truncate text-right text-stellar-white">{snap.currentWord?.text ?? '—'}</dd>
 
           <dt className="text-stellar-white/55">Next word</dt>
-          <dd className="truncate text-right text-stellar-white">{snap.nextWord?.text ?? '—'}</dd>
-
-          <dt className="text-stellar-white/55">Next timestamp</dt>
-          <dd className="text-right text-stellar-white">
-            {snap.nextWord ? `${snap.nextWord.startTime.toFixed(2)}s` : '—'}
+          <dd className="truncate text-right text-stellar-white">
+            {snap.nextWord ? `${snap.nextWord.text} (${snap.nextWord.startTime.toFixed(2)}s)` : '—'}
           </dd>
+
+          <dt className="text-stellar-white/55">Visible stars</dt>
+          <dd className="text-right text-stellar-white">{snap.renderedStarCount}</dd>
+
+          <dt className="text-stellar-white/55">Completed connections</dt>
+          <dd className="text-right text-stellar-white">{snap.connectionCount}</dd>
 
           <dt className="text-stellar-white/55">Sync offset</dt>
           <dd className="flex items-center justify-end gap-1.5 text-right text-stellar-white">
@@ -119,12 +113,9 @@ function DevSyncDebugPanelInner() {
             </button>
           </dd>
 
-          <dt className="text-stellar-white/55">Failed words</dt>
-          <dd className="text-right text-stellar-white">{snap.failedWordCount}</dd>
-
-          <dt className="text-stellar-white/55">Sync errors</dt>
+          <dt className="text-stellar-white/55">Errors</dt>
           <dd className={snap.error ? 'truncate text-right text-red-300' : 'text-right text-stellar-white/60'}>
-            {snap.error ?? 'None'}
+            {snap.error ?? (snap.failedWordCount > 0 ? `${snap.failedWordCount} failed words` : 'None')}
           </dd>
         </dl>
       )}

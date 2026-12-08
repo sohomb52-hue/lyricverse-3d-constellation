@@ -93,10 +93,10 @@ export function PlayerControls() {
               {playback.kind && (
                 <span className="hidden shrink-0 text-star-glow/80 lg:inline">
                   {playback.kind === 'demo'
-                    ? '· Built-in demo'
-                    : playback.kind === 'youtube'
-                      ? '· YouTube audio'
-                      : '· Local audio'}
+                    ? '· Demo Timing'
+                    : song.timingMethod === 'accurate-alignment'
+                      ? '· Accurate Alignment'
+                      : '· Manual Timing'}
                 </span>
               )}
             </p>

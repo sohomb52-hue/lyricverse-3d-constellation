@@ -1,4 +1,4 @@
-import { createEmptySong } from './LyricParser'
+import { ConstellationConnectionEngine } from './ConstellationConnectionEngine'
 import {
   activeLineIndexAt,
   activeWordIndexAt,
@@ -6,6 +6,7 @@ import {
   nextWordIndexAt,
   type ConstellationLayout,
 } from './ConstellationLayoutEngine'
+import { createEmptySong } from './LyricParser'
 import {
   STATE_GLOW,
   STATE_HALO,
@@ -47,18 +48,21 @@ export class LyricEngine {
   private mode: ConstellationMode = 'organic'
   private layout: ConstellationLayout = computeConstellationLayout(this.song)
   private wordStarEngine = new WordStarEngine()
+  private connectionEngine = new ConstellationConnectionEngine()
 
   setSong(song: Song) {
     this.song = song
     const hasWords = song.words.length > 0
     this.layout = computeConstellationLayout(hasWords ? song : createEmptySong())
     this.wordStarEngine.setSong(song, this.layout.targets[this.mode])
+    this.connectionEngine.setData(song.words, this.layout.edges[this.mode])
   }
 
   setMode(mode: ConstellationMode) {
     if (this.mode === mode) return
     this.mode = mode
     this.wordStarEngine.updatePositions(this.layout.targets[mode])
+    this.connectionEngine.setData(this.song.words, this.layout.edges[mode])
   }
 
   getMode(): ConstellationMode {
@@ -115,20 +119,8 @@ export class LyricEngine {
       }
     }
 
-    const { activeWords, visibleStars, renderedStarCount, minVisibleIndex, latestWordIndex } =
-      this.wordStarEngine.evaluateAt(this.song, time)
-    const pairs = this.layout.edges[this.mode]
-    const totalEdges = pairs.length / 2
-    let connectionCount = 0
-    for (let e = 0; e < totalEdges; e++) {
-      const a = pairs[e * 2]
-      const b = pairs[e * 2 + 1]
-      const lower = Math.min(a, b)
-      const higher = Math.max(a, b)
-      if (lower >= minVisibleIndex && higher <= latestWordIndex) {
-        connectionCount++
-      }
-    }
+    const { activeWords, visibleStars, renderedStarCount } = this.wordStarEngine.evaluateAt(this.song, time)
+    const connections = this.connectionEngine.evaluateAt(time)
 
     return {
       currentWordIndex: activeWordIndexAt(this.song, time),
@@ -137,7 +129,7 @@ export class LyricEngine {
       activeWords,
       visibleStars,
       renderedStarCount,
-      connectionCount,
+      connectionCount: connections.completedConnectionCount + connections.activeConnectionCount,
       failedWordCount: this.song.failedWordCount ?? 0,
     }
   }

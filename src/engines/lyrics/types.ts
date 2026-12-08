@@ -1,5 +1,13 @@
-import type { ConstellationMode, LyricLine, Song, SongSection, WordRecord } from '@/lib/lyricverse/types'
-import type { LyricAcquisitionStatus, LyricMatchCandidate } from '@/src/services/lyrics/lyricProvider'
+import type {
+  AlignmentStatus,
+  ConstellationMode,
+  LyricLine,
+  Song,
+  SongSection,
+  TimingMethod,
+  WordRecord,
+  WordTimingEntry,
+} from '@/lib/lyricverse/types'
 
 export interface LyricWord {
   id: number
@@ -7,6 +15,7 @@ export interface LyricWord {
   startTime: number
   endTime: number
   lineId: number
+  confidence: number
   position: [number, number, number]
   opacity: number
   glow: number
@@ -23,7 +32,7 @@ export interface PlaybackTimelineState {
   activeTrackId: string
   activeTrackTitle: string
   activeTrackArtist: string
-  activeKind: 'demo' | 'audio' | 'youtube' | null
+  activeKind: 'demo' | 'audio' | null
   error: string | null
 }
 
@@ -37,14 +46,13 @@ export interface SynchronizerSnapshot extends PlaybackTimelineState {
   activeWords: LyricWord[]
   renderedStarCount: number
   connectionCount: number
-  acquisitionStatus: LyricAcquisitionStatus
-  acquisitionMessage: string
-  providerName: string
-  timestampType: 'word' | 'line' | 'none'
-  retrievedWordCount: number
+  timingMethod: TimingMethod
+  alignmentStatus: AlignmentStatus
+  alignmentMessage: string
+  totalWordCount: number
+  alignedWordCount: number
   failedWordCount: number
   syncOffsetMs: number
-  candidates: LyricMatchCandidate[]
 }
 
 export interface EngineSongContext {
@@ -55,4 +63,13 @@ export interface EngineSongContext {
   mode: ConstellationMode
 }
 
-export type { ConstellationMode, LyricLine, Song, SongSection, WordRecord }
+export type {
+  AlignmentStatus,
+  ConstellationMode,
+  LyricLine,
+  Song,
+  SongSection,
+  TimingMethod,
+  WordRecord,
+  WordTimingEntry,
+}
