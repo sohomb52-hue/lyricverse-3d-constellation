@@ -1,5 +1,6 @@
 import { normalizeLyrics } from '@/src/services/lyrics/lyricNormalizer'
 import { toEngineSong } from '@/src/services/lyrics/lyricProvider'
+import { parsePlainLyrics } from './InternalLyricAlignmentEngine'
 import type { LyricLine, Song, SongSection, WordRecord } from './types'
 
 export class LrcParseError extends Error {
@@ -19,18 +20,61 @@ export function parseLrc(
     origin?: Song['origin']
   },
 ): Song {
+  const trimmed = rawText.trim()
+  if (!trimmed) {
+    throw new LrcParseError('Please enter or paste lyrics.')
+  }
+
   const result = normalizeLyrics({
     trackId: options?.id ?? 'lrc-track',
     title: options?.title ?? 'Untitled track',
     artist: options?.artist ?? '',
     duration: options?.durationSec ?? 0,
-    rawSyncedLyrics: rawText,
+    rawSyncedLyrics: trimmed,
   })
 
-  if (!result.track) {
-    throw new LrcParseError(
-      result.errors[0] ?? 'No valid LRC timestamps found. Use [mm:ss.xx] or <mm:ss.xx> timestamps.',
-    )
+  if (!result.track || result.track.words.length === 0) {
+    const plainEntries = parsePlainLyrics(trimmed)
+    if (plainEntries.length === 0) {
+      throw new LrcParseError(
+        result.errors[0] ?? 'No valid LRC timestamps found. Use [mm:ss.xx] timestamps or type your lyrics.',
+      )
+    }
+
+    const duration = options?.durationSec && options.durationSec > 0 ? options.durationSec : 120
+    const linesMap = new Map<number, string[]>()
+    for (const entry of plainEntries) {
+      const lineWords = linesMap.get(entry.lineId) || []
+      lineWords.push(entry.text)
+      linesMap.set(entry.lineId, lineWords)
+    }
+
+    const lyricLines: LyricLine[] = []
+    const lineIds = Array.from(linesMap.keys())
+    const lineDuration = duration / Math.max(1, lineIds.length)
+
+    lineIds.forEach((lId, idx) => {
+      const wordsArr = linesMap.get(lId) || []
+      const start = idx * lineDuration
+      const end = (idx + 1) * lineDuration
+      lyricLines.push({
+        id: idx + 1,
+        start,
+        end,
+        text: wordsArr.join(' '),
+      })
+    })
+
+    return createSongFromLines({
+      id: options?.id ?? `plain-${Date.now()}`,
+      title: options?.title ?? 'Untitled track',
+      artist: options?.artist ?? '',
+      origin: options?.origin ?? 'lrc',
+      timing: 'authored',
+      timestampType: 'word',
+      durationSec: options?.durationSec ?? duration,
+      lines: lyricLines,
+    })
   }
 
   const song = toEngineSong(result.track, { origin: options?.origin ?? 'lrc' })
