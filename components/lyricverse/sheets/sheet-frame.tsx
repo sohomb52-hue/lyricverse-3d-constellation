@@ -36,7 +36,7 @@ export function SheetFrame({
         className="relative flex max-h-[88dvh] w-full flex-col overflow-y-auto rounded-t-3xl border-t border-star-glow/15 bg-deep-navy/95 p-6 text-stellar-white shadow-2xl outline-none md:h-full md:max-h-none md:w-[440px] md:rounded-none md:border-t-0 md:border-l"
       >
         <header className="mb-6 flex items-center justify-between gap-4">
-          <h2 id={titleId} className="font-heading text-2xl font-semibold tracking-tight">
+          <h2 id={titleId} className="font-heading text-3xl font-normal tracking-tight">
             {title}
           </h2>
           <button

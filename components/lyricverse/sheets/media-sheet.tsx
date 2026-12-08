@@ -328,7 +328,7 @@ function MediaSheetPanel() {
         )}
 
         <section aria-labelledby="demo-heading" className="flex flex-col gap-3">
-          <h3 id="demo-heading" className="font-heading text-lg font-medium">
+          <h3 id="demo-heading" className="font-heading text-xl font-normal tracking-tight">
             {'Built-in demos'}
           </h3>
           <p className="text-sm leading-relaxed text-stellar-white/70">
@@ -363,7 +363,7 @@ function MediaSheetPanel() {
         </section>
 
         <section aria-labelledby="audio-import-heading" className="flex flex-col gap-3">
-          <h3 id="audio-import-heading" className="font-heading text-lg font-medium">
+          <h3 id="audio-import-heading" className="font-heading text-xl font-normal tracking-tight">
             {'Import audio & lyric acquisition'}
           </h3>
           <p className="text-sm leading-relaxed text-stellar-white/70">
@@ -602,7 +602,7 @@ function MediaSheetPanel() {
 
         <section aria-labelledby="library-heading" className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
-            <h3 id="library-heading" className="font-heading text-lg font-medium">
+            <h3 id="library-heading" className="font-heading text-xl font-normal tracking-tight">
               {'Saved library'}
             </h3>
             {user && (

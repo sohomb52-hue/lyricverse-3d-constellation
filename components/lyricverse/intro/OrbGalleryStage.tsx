@@ -3,7 +3,7 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import * as THREE from 'three'
 import type { Palette } from '@/lib/lyricverse/constellation/palettes'
-import { TILE_SRC } from '@/src/shaders/orb-gallery/orb-tiles'
+import { ORB_THUMBNAIL_URLS } from '@/lib/lyricverse/orb-songs'
 
 const COLS = 12
 const ROWS = 8
@@ -18,7 +18,9 @@ const SPHERE = {
 
 const ASPECTS = [1.62, 1.56, 1.5, 1.5, 1.5, 1.44, 1.38, 1.32] as const
 const HOVER_POP = 1.12
-const AUTO_ROTATION_RAD_PER_SEC = (Math.PI * 2) / 20
+const AUTO_ROTATION_RAD_PER_SEC = (Math.PI * 2) / 22
+const REST_PITCH = 0.24
+const REST_TILT_Z = -0.26
 const SEG = 7
 const PER = 4 * (SEG + 1)
 
@@ -204,6 +206,33 @@ function writeCard(pos: Float32Array, c: CardRecord, scale: number, radMul: numb
   }
 }
 
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  im: HTMLImageElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+) {
+  const iw = im.naturalWidth || im.width
+  const ih = im.naturalHeight || im.height
+  if (!iw || !ih) return
+  const srcRatio = iw / ih
+  const dstRatio = dw / dh
+  let sx = 0
+  let sy = 0
+  let sw = iw
+  let sh = ih
+  if (srcRatio > dstRatio) {
+    sw = ih * dstRatio
+    sx = (iw - sw) / 2
+  } else {
+    sh = iw / dstRatio
+    sy = (ih - sh) / 2
+  }
+  ctx.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh)
+}
+
 function clearTo(cx: number, cy: number, el: HTMLElement | null) {
   if (!el) return Number.POSITIVE_INFINITY
   const r = el.getBoundingClientRect()
@@ -221,7 +250,6 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
   const dragCallbackRef = useRef(onFirstDrag)
 
   useEffect(() => {
-    // Harmonize idle orb plates gently with active Lyricverse theme while keeping UI tiles legible
     const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(palette.glass), 0.14)
     themeTintRef.current.copy(tint)
     backdropRef.current = palette.backdrop
@@ -345,28 +373,25 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       toneMapped: false,
     })
     const cardMesh = new THREE.Mesh(geo, mat)
-    const orbGroup = new THREE.Group()
-    orbGroup.add(cardMesh)
-    scene.add(orbGroup)
 
-    // Populate WebP tile atlas asynchronously
-    Promise.all(
-      TILE_SRC.slice(0, TILES).map(
-        (src) =>
-          new Promise<HTMLImageElement | null>((resolve) => {
-            const im = new Image()
-            im.onload = () => resolve(im)
-            im.onerror = () => resolve(null)
-            im.src = src
-          }),
-      ),
-    ).then((imgs) => {
-      if (disposed || !atlasCtx) return
-      imgs.forEach((im, i) => {
-        if (!im) return
-        atlasCtx.drawImage(im, (i % COLS) * tileW, ((i / COLS) | 0) * tileH, tileW, tileH)
-      })
-      atlasTex.needsUpdate = true
+    // Outer celestial axial tilt group + inner spin group so the tilted orb spins on its own axis
+    const tiltGroup = new THREE.Group()
+    tiltGroup.rotation.set(REST_PITCH, 0, REST_TILT_Z)
+    const spinGroup = new THREE.Group()
+    spinGroup.add(cardMesh)
+    tiltGroup.add(spinGroup)
+    scene.add(tiltGroup)
+
+    // Populate atlas progressively with real YouTube music video thumbnails
+    let atlasDirty = false
+    ORB_THUMBNAIL_URLS.slice(0, TILES).forEach((src, i) => {
+      const im = new Image()
+      im.onload = () => {
+        if (disposed || !atlasCtx) return
+        drawCoverImage(atlasCtx, im, (i % COLS) * tileW, ((i / COLS) | 0) * tileH, tileW, tileH)
+        atlasDirty = true
+      }
+      im.src = src
     })
 
     let fitW = 0
@@ -379,26 +404,29 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       fitW = w
       fitH = h
 
-      const D = 4.0
+      const D = 3.55
       const alpha = Math.asin(1 / D)
       let diameter: number
       if (window.innerWidth <= 900) {
-        diameter = Math.min(0.9 * w, 0.92 * h)
+        diameter = Math.min(0.95 * w, 0.96 * h)
+        tiltGroup.position.y = 0
       } else {
         const cx = w / 2
         const cy = h / 2
-        let radius = Math.min(0.31 * w, 0.45 * h)
+        let clearanceRadius = Number.POSITIVE_INFINITY
         for (const ref of clearanceRefs) {
-          radius = Math.min(radius, clearTo(cx, cy, ref.current) - 18)
+          clearanceRadius = Math.min(clearanceRadius, clearTo(cx, cy, ref.current) + 28)
         }
-        diameter = 2 * Math.max(84, radius)
+        const preferredRadius = Math.min(0.36 * w, 0.43 * h)
+        const radius = Math.max(preferredRadius * 0.88, Math.min(preferredRadius, clearanceRadius))
+        diameter = 2 * Math.max(150, radius)
+        tiltGroup.position.y = 0.04
       }
       const halfFov = Math.atan((Math.tan(alpha) * h) / diameter)
       camera.fov = Math.max(4, Math.min(100, (halfFov * 2 * 180) / Math.PI))
       camera.aspect = w / h
       camera.position.set(0, 0, D)
       camera.updateProjectionMatrix()
-      orbGroup.position.y = 0
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
       renderer.setSize(w, h, false)
     }
@@ -456,7 +484,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       const k = 2.6 / radPx()
       yaw += dx * k
       yawVel = dx * k * 60 * 0.35
-      pitch = Math.max(-0.26, Math.min(0.26, pitch + dy * k * 0.55))
+      pitch = Math.max(-0.32, Math.min(0.32, pitch + dy * k * 0.55))
       pitchVel = dy * k * 60 * 0.2
     }
 
@@ -498,7 +526,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       if (hoverPos && !dragging && canHover) {
         ndc.set(hoverPos.x, hoverPos.y)
         raycaster.setFromCamera(ndc, camera)
-        hoverBall.center.copy(orbGroup.position)
+        hoverBall.center.copy(tiltGroup.position)
         if (raycaster.ray.intersectsSphere(hoverBall)) {
           const hit = raycaster.intersectObject(cardMesh, false)[0]
           if (hit && hit.faceIndex != null) {
@@ -506,7 +534,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
           } else if (hoverIdx >= 0) {
             want = hoverIdx
           } else if (raycaster.ray.intersectSphere(hoverBall, hitPt)) {
-            orbGroup.worldToLocal(hitPt).normalize()
+            cardMesh.worldToLocal(hitPt).normalize()
             let best = -1
             let bd = -2
             for (let i = 0; i < cards.length; i++) {
@@ -567,6 +595,11 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       if (dt > 0.1) dt = 0.1
       fitCamera()
 
+      if (atlasDirty) {
+        atlasDirty = false
+        atlasTex.needsUpdate = true
+      }
+
       if (!dragging) {
         const autoSpeed = reduceRef.current ? 0 : AUTO_ROTATION_RAD_PER_SEC
         yaw += (autoSpeed * (1 - 0.78 * slowT) + yawVel) * dt
@@ -576,7 +609,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
         pitch *= Math.pow(0.22, dt)
       }
 
-      orbGroup.rotation.set(pitch, yaw, 0)
+      spinGroup.rotation.set(pitch, yaw, 0)
       updateHover(dt)
       renderer.render(scene, camera)
     }
@@ -603,7 +636,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
   return (
     <canvas
       ref={canvasRef}
-      aria-label="Interactive 3D sphere of Lyricverse visual references"
+      aria-label="Interactive 3D tilted sphere of music video thumbnails"
       className="absolute inset-0 block size-full cursor-grab touch-none"
     />
   )

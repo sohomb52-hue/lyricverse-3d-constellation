@@ -196,7 +196,7 @@ export function SettingsSheet() {
 function Group({ legend, children }: { legend: string; children: ReactNode }) {
   return (
     <fieldset className="flex flex-col gap-3">
-      <legend className="mb-3 font-heading text-lg font-medium">{legend}</legend>
+      <legend className="mb-3 font-heading text-xl font-normal tracking-tight">{legend}</legend>
       {children}
     </fieldset>
   )

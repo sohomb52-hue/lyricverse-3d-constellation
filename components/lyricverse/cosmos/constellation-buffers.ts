@@ -7,7 +7,7 @@ import { WORD_STATE_STRIDE } from '@/lib/lyricverse/constellation/word-state'
 import { sectionAt } from '@/lib/lyricverse/song'
 import type { ConstellationMode, Song } from '@/lib/lyricverse/types'
 
-export const LABEL_FONT_FAMILY = '"Plus Jakarta Sans", sans-serif'
+export const LABEL_FONT_FAMILY = '"Manrope", sans-serif'
 const LABEL_HEIGHT = 0.34
 const RIPPLE_CAPACITY = 14
 

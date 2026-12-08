@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, MousePointerClick } from 'lucide-react'
-import { PALETTES, THEME_IDS } from '@/lib/lyricverse/constellation/palettes'
+import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
 import { initializeCosmosScene } from '@/lib/lyricverse/cosmos-init'
 import { enterDemo } from '@/lib/lyricverse/session'
 import { updateUi, useUiState } from '@/lib/lyricverse/state'
@@ -148,12 +148,6 @@ export function VoidIntro() {
     void enterDemo(0)
   }
 
-  function handleCycleTheme() {
-    const idx = THEME_IDS.indexOf(ui.theme)
-    const next = THEME_IDS[(idx + 1) % THEME_IDS.length]
-    void updateUi({ theme: next })
-  }
-
   return (
     <div
       className={cn(
@@ -166,7 +160,7 @@ export function VoidIntro() {
       <canvas ref={starCanvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 size-full" />
 
       {/* Centerpiece 3D OrbGallery Sphere */}
-      <div className="relative order-3 min-h-[min(44dvh,360px)] w-full flex-1 min-[901px]:fixed min-[901px]:inset-0 min-[901px]:z-10 min-[901px]:order-none min-[901px]:min-h-0">
+      <div className="relative order-3 min-h-[min(48dvh,420px)] w-full flex-1 min-[901px]:fixed min-[901px]:inset-0 min-[901px]:z-10 min-[901px]:order-none min-[901px]:min-h-0">
         <OrbGalleryStage
           palette={palette}
           reduceMotion={reduceMotion}
@@ -175,16 +169,15 @@ export function VoidIntro() {
         />
       </div>
 
-      {/* Top Navigation Bar — 3-Zone Contract */}
+      {/* Top Navigation Bar — Logo Only */}
       <header
         ref={navRef}
-        className="relative z-20 order-1 flex items-center justify-between gap-8 px-[clamp(20px,3.4vw,52px)] py-[clamp(18px,2.3vw,28px)]"
+        className="relative z-20 order-1 flex items-center justify-start px-[clamp(20px,3.4vw,52px)] py-[clamp(18px,2.3vw,28px)]"
       >
-        {/* Zone 1: Brand Wordmark */}
         <button
           type="button"
           onClick={() => handleEnter(true)}
-          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap font-heading text-lg font-semibold tracking-tight text-stellar-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-star-glow"
+          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap font-sans text-sm font-semibold tracking-[0.18em] text-stellar-white transition hover:opacity-85 focus-visible:outline-2 focus-visible:outline-star-glow"
         >
           <svg
             viewBox="0 0 24 24"
@@ -200,53 +193,6 @@ export function VoidIntro() {
           </svg>
           <span>{TITLE}</span>
         </button>
-
-        {/* Zone 2: Concise Single-Line Navigation */}
-        <nav
-          aria-label="Landing actions"
-          className="hidden items-center gap-7 text-sm font-medium text-stellar-white/70 min-[901px]:flex"
-        >
-          <button
-            type="button"
-            onClick={handleStartDemo}
-            className="shrink-0 whitespace-nowrap transition hover:text-stellar-white hover:underline hover:underline-offset-4 focus-visible:outline-2 focus-visible:outline-star-glow"
-          >
-            {'Constellations'}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleEnter(true)}
-            className="shrink-0 whitespace-nowrap transition hover:text-stellar-white hover:underline hover:underline-offset-4 focus-visible:outline-2 focus-visible:outline-star-glow"
-          >
-            {'YouTube Audio'}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleEnter(true)}
-            className="shrink-0 whitespace-nowrap transition hover:text-stellar-white hover:underline hover:underline-offset-4 focus-visible:outline-2 focus-visible:outline-star-glow"
-          >
-            {'Local Tracks'}
-          </button>
-          <button
-            type="button"
-            onClick={handleCycleTheme}
-            className="shrink-0 whitespace-nowrap transition hover:text-stellar-white hover:underline hover:underline-offset-4 focus-visible:outline-2 focus-visible:outline-star-glow"
-          >
-            {`Theme: ${palette.label}`}
-          </button>
-        </nav>
-
-        {/* Zone 3: Primary Action */}
-        <div className="flex shrink-0 items-center">
-          <button
-            type="button"
-            onClick={() => handleEnter(true)}
-            className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium text-void-black transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-star-glow"
-            style={{ backgroundColor: palette.chorus }}
-          >
-            {'Enter the universe'}
-          </button>
-        </div>
       </header>
 
       {/* Subtle Interaction Hint */}
@@ -254,12 +200,12 @@ export function VoidIntro() {
         ref={hintRef}
         aria-hidden="true"
         className={cn(
-          'pointer-events-none relative z-20 order-4 mx-auto mt-1 flex w-fit items-center gap-2 text-xs text-stellar-white/50 transition-all duration-500 min-[901px]:order-none',
+          'pointer-events-none relative z-20 order-4 mx-auto mt-1 flex w-fit items-center gap-2 text-xs tracking-wide text-stellar-white/50 transition-all duration-500 min-[901px]:order-none',
           hasDragged && 'translate-y-1 opacity-0',
         )}
       >
         <MousePointerClick className="size-3.5" style={{ color: palette.accent }} />
-        <span>{'Drag to spin · hover a screen'}</span>
+        <span>{'Drag to spin · hover a song'}</span>
       </div>
 
       {/* Bottom Corner Editorial Band */}
@@ -267,7 +213,7 @@ export function VoidIntro() {
         {/* Bottom-Left Headline */}
         <h1
           ref={leadRef}
-          className="order-2 m-0 px-[clamp(20px,3.4vw,52px)] pt-2 font-heading text-[clamp(38px,5vw,74px)] leading-[0.98] font-semibold tracking-[-0.04em] text-balance text-stellar-white min-[901px]:pointer-events-auto min-[901px]:col-1 min-[901px]:justify-self-start min-[901px]:px-0 min-[901px]:pt-0"
+          className="order-2 m-0 px-[clamp(20px,3.4vw,52px)] pt-2 font-heading text-[clamp(44px,5.6vw,84px)] leading-[0.94] font-normal tracking-[-0.02em] text-balance text-stellar-white min-[901px]:pointer-events-auto min-[901px]:col-1 min-[901px]:justify-self-start min-[901px]:px-0 min-[901px]:pt-0"
         >
           {'Every lyric'}
           <br />
@@ -280,7 +226,7 @@ export function VoidIntro() {
           </em>
         </h1>
 
-        {/* Bottom-Right Copy, CTAs & Website Theme Switcher */}
+        {/* Bottom-Right Copy & CTAs */}
         <div
           ref={sideRef}
           className="order-5 px-[clamp(20px,3.4vw,52px)] pt-4 pb-8 min-[901px]:pointer-events-auto min-[901px]:col-2 min-[901px]:max-w-[420px] min-[901px]:justify-self-end min-[901px]:px-0 min-[901px]:pt-0 min-[901px]:pb-0"
@@ -289,7 +235,7 @@ export function VoidIntro() {
             {'Real-time 3D constellation engine · Word-level sync'}
           </p>
 
-          <p className="mt-2.5 text-[clamp(14.5px,1.05vw,15.5px)] leading-[1.52] text-stellar-white/75">
+          <p className="mt-2.5 text-[clamp(14.5px,1.05vw,15.5px)] leading-[1.55] text-stellar-white/75">
             {
               'Synchronised words ignite along chronological star paths. Play built-in demos, import YouTube audio, or align your own music library.'
             }
@@ -319,35 +265,6 @@ export function VoidIntro() {
             >
               <span>{'Play demo song'}</span>
             </button>
-          </div>
-
-          {/* Live Website Theme Selector */}
-          <div className="mt-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Cosmic theme">
-            {THEME_IDS.map((id) => {
-              const p = PALETTES[id]
-              const active = ui.theme === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => void updateUi({ theme: id })}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-star-glow',
-                    active
-                      ? 'border-white/40 bg-white/10 text-stellar-white'
-                      : 'border-white/10 text-stellar-white/60 hover:border-white/25 hover:text-stellar-white',
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="size-2 rounded-full"
-                    style={{ backgroundColor: p.accent }}
-                  />
-                  <span>{p.label}</span>
-                </button>
-              )
-            })}
           </div>
         </div>
       </section>

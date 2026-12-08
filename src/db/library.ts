@@ -1,5 +1,5 @@
 import { and, desc, eq } from 'drizzle-orm'
-import { db } from './index.ts'
+import { db, isDbConfigured } from './index.ts'
 import { savedTracks, userPreferences, users, type DbEffectSettings } from './schema.ts'
 import { getOrCreateUser } from './users.ts'
 
@@ -21,7 +21,49 @@ export interface UserPreferencesInput {
   animationIntensity: number
 }
 
+interface MemoryTrack {
+  id: number
+  uid: string
+  title: string
+  youtubeUrl: string
+  videoId: string
+  lrcContent: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+interface MemoryPreferences extends UserPreferencesInput {
+  updatedAt: Date
+}
+
+declare global {
+  var _mockTracks: MemoryTrack[] | undefined
+  var _mockTrackSeq: number | undefined
+  var _mockPreferencesByUid: Map<string, MemoryPreferences> | undefined
+}
+
+function getMockTracks() {
+  if (!global._mockTracks) {
+    global._mockTracks = []
+  }
+  return global._mockTracks
+}
+
+function getMockPreferences() {
+  if (!global._mockPreferencesByUid) {
+    global._mockPreferencesByUid = new Map()
+  }
+  return global._mockPreferencesByUid
+}
+
 export async function listSavedTracks(uid: string) {
+  if (!isDbConfigured) {
+    return getMockTracks()
+      .filter((t) => t.uid === uid)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .map(({ uid: _uid, ...rest }) => rest)
+  }
+
   try {
     return await db
       .select({
@@ -44,6 +86,26 @@ export async function listSavedTracks(uid: string) {
 }
 
 export async function createSavedTrack(uid: string, email: string, input: SavedTrackInput) {
+  if (!isDbConfigured) {
+    await getOrCreateUser(uid, email)
+    const nextId = (global._mockTrackSeq ?? 0) + 1
+    global._mockTrackSeq = nextId
+    const now = new Date()
+    const created: MemoryTrack = {
+      id: nextId,
+      uid,
+      title: input.title,
+      youtubeUrl: input.youtubeUrl,
+      videoId: input.videoId,
+      lrcContent: input.lrcContent,
+      createdAt: now,
+      updatedAt: now,
+    }
+    getMockTracks().push(created)
+    const { uid: _uid, ...rest } = created
+    return rest
+  }
+
   try {
     const user = await getOrCreateUser(uid, email)
     const [created] = await db
@@ -73,6 +135,14 @@ export async function createSavedTrack(uid: string, email: string, input: SavedT
 }
 
 export async function deleteSavedTrack(uid: string, trackId: number) {
+  if (!isDbConfigured) {
+    const list = getMockTracks()
+    const index = list.findIndex((t) => t.id === trackId && t.uid === uid)
+    if (index === -1) return false
+    list.splice(index, 1)
+    return true
+  }
+
   try {
     const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.uid, uid))
     if (!owner) return false
@@ -90,6 +160,10 @@ export async function deleteSavedTrack(uid: string, trackId: number) {
 }
 
 export async function getUserPreferences(uid: string) {
+  if (!isDbConfigured) {
+    return getMockPreferences().get(uid) ?? null
+  }
+
   try {
     const [row] = await db
       .select({
@@ -115,6 +189,16 @@ export async function getUserPreferences(uid: string) {
 }
 
 export async function upsertUserPreferences(uid: string, email: string, input: UserPreferencesInput) {
+  if (!isDbConfigured) {
+    await getOrCreateUser(uid, email)
+    const saved: MemoryPreferences = {
+      ...input,
+      updatedAt: new Date(),
+    }
+    getMockPreferences().set(uid, saved)
+    return saved
+  }
+
   try {
     const user = await getOrCreateUser(uid, email)
     const [saved] = await db
@@ -163,3 +247,4 @@ export async function upsertUserPreferences(uid: string, email: string, input: U
     throw new Error('Failed to save preferences. Please try again later.', { cause: error })
   }
 }
+
