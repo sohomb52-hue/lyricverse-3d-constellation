@@ -1,0 +1,1 @@
+export { lyricCache } from './lyricProvider'
