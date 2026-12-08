@@ -22,8 +22,12 @@ import {
   type YouTubeDiscoveryResult,
 } from '@/src/engines/lyrics/YouTubeLyricDiscoveryEngine'
 import type { TimingMethod, WordTimingEntry } from '@/src/engines/lyrics/types'
-import { toEngineSong, type LyricMatchCandidate } from '@/src/services/lyrics/lyricProvider'
-import { searchTimedLyrics, selectMatchedCandidate } from '@/src/services/lyrics/timedLyricsProvider'
+import {
+  searchTimedLyrics,
+  selectMatchedCandidate,
+  toEngineSong,
+  type LyricMatchCandidate,
+} from '@/src/services/lyrics/lyricProvider'
 import { useAuth } from '../auth/auth-context'
 import { ManualTimingEditor } from './manual-timing-editor'
 import { SheetFrame } from './sheet-frame'
