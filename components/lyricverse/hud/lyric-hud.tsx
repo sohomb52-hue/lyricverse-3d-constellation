@@ -4,8 +4,8 @@ import { updateUi, useFocusedWord, useSong, useSynchronizerSnapshot, useUiState 
 
 /**
  * LyricHud intentionally renders NO ordinary karaoke/subtitle overlay.
- * Every lyric word lives directly on its glowing star in 3D space.
- * Only loading/missing-lyrics notices and clicked-star selection indicators appear here.
+ * Every lyric word lives directly on its glowing star in the 2D constellation.
+ * Only state/availability prompts, lower-precision notices, and selected-star tags appear here.
  */
 export function LyricHud() {
   const ui = useUiState()
@@ -17,61 +17,56 @@ export function LyricHud() {
 
   const hasWords = song.words.length > 0
 
-  if (snap.acquisitionStatus === 'LOADING') {
+  if (
+    snap.alignmentStatus === 'discovering' ||
+    snap.alignmentStatus === 'preprocessing' ||
+    snap.alignmentStatus === 'aligning'
+  ) {
     return (
       <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
         <p className="rounded-xl border border-white/10 bg-void-black/75 px-4 py-2 text-sm text-star-glow">
-          {snap.acquisitionMessage}
+          {snap.alignmentMessage}
         </p>
       </div>
     )
   }
 
-  if (
-    !hasWords &&
-    (snap.acquisitionStatus === 'NO_LYRICS' ||
-      snap.acquisitionStatus === 'TRANSCRIPTION_REQUIRED' ||
-      snap.acquisitionStatus === 'UNSUPPORTED_SOURCE')
-  ) {
+  // STATE C — NO AUTHORISED TRANSCRIPT AVAILABLE (YouTube player remains active)
+  if (!hasWords) {
+    const isYouTubeMissingTranscript = song.origin === 'youtube' || snap.activeKind === 'youtube'
     return (
       <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
-        <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2 rounded-2xl border border-white/10 bg-void-black/75 px-5 py-3">
-          <p className="text-sm text-stellar-white/90">{snap.acquisitionMessage}</p>
+        <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2.5 rounded-2xl border border-white/15 bg-void-black/80 px-5 py-4 text-sm text-stellar-white/85 shadow-xl backdrop-blur-md">
+          <p className="leading-relaxed">
+            {isYouTubeMissingTranscript
+              ? "We couldn't find an authorised transcript for this video. You can still use LYRICVERSE with an audio file and lyrics you have permission to process."
+              : 'Open Music Sources to paste a YouTube link, play a built-in demo, or upload audio & lyrics.'}
+          </p>
           <button
             type="button"
             onClick={() => void updateUi({ sheetOpen: true })}
-            className="text-xs font-medium text-star-glow underline underline-offset-4 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
+            className="rounded-full border border-star-glow/40 bg-star-glow/15 px-4 py-1.5 text-xs font-medium text-stellar-white transition hover:border-star-glow hover:bg-star-glow/25 focus-visible:outline-2 focus-visible:outline-star-glow"
           >
-            {'Open Music to paste LRC, search lyrics, or run audio alignment'}
+            {isYouTubeMissingTranscript ? 'Use Your Audio File & Lyrics' : 'Open Music Sources'}
           </button>
         </div>
       </div>
     )
   }
 
-  if (!hasWords) {
-    return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
-        <button
-          type="button"
-          onClick={() => void updateUi({ sheetOpen: true })}
-          className="pointer-events-auto max-w-md rounded-xl border border-white/10 bg-void-black/70 px-4 py-2 text-sm text-stellar-white/75 transition hover:border-star-glow/40 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
-        >
-          {'Open Music to start a demo, paste LRC, import YouTube audio, or load local audio.'}
-        </button>
-      </div>
-    )
-  }
-
-  if (!focused) {
-    return null
-  }
-
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
-      <p className="rounded-lg border border-white/10 bg-void-black/70 px-3 py-1 text-xs tracking-wide text-star-glow/90">
-        {`Selected · ${focused.text}`}
-      </p>
+    <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-2 px-6 text-center md:bottom-40">
+      {/* STATE B — LINE TIMING ONLY explicit lower-precision indicator */}
+      {snap.discoveryState === 'LINE_TIMING' && (
+        <p className="rounded-lg border border-amber-300/25 bg-void-black/75 px-3 py-1 text-xs tracking-wide text-amber-200/90">
+          {'Line Timing Only · Lower-precision phrase constellation (word timestamps unavailable)'}
+        </p>
+      )}
+      {focused && (
+        <p className="rounded-lg border border-white/10 bg-void-black/70 px-3 py-1 text-xs tracking-wide text-star-glow/90">
+          {`Selected · ${focused.text}`}
+        </p>
+      )}
     </div>
   )
 }

@@ -1,7 +1,13 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { onIdTokenChanged, signInWithPopup, signOut as firebaseSignOut, type User } from 'firebase/auth'
+import {
+  GoogleAuthProvider,
+  onIdTokenChanged,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  type User,
+} from 'firebase/auth'
 import { auth, googleAuthProvider } from '@/src/lib/firebase'
 
 interface AuthContextValue {
@@ -9,8 +15,12 @@ interface AuthContextValue {
   loading: boolean
   signingIn: boolean
   authError: string | null
+  youtubeAccessToken: string | null
+  youtubeAuthBusy: boolean
   getToken: () => Promise<string | null>
   signInWithGoogle: () => Promise<void>
+  connectYouTubeCaptions: () => Promise<string | null>
+  clearYouTubeAccess: () => void
   signOut: () => Promise<void>
   clearAuthError: () => void
 }
@@ -22,6 +32,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [signingIn, setSigningIn] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [youtubeAccessToken, setYoutubeAccessToken] = useState<string | null>(null)
+  const [youtubeAuthBusy, setYoutubeAuthBusy] = useState(false)
   const tokenRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -35,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } else {
         tokenRef.current = null
+        setYoutubeAccessToken(null)
       }
       setLoading(false)
     })
@@ -69,9 +82,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  /**
+   * Requests optional YouTube Data API caption read permission strictly in JS memory
+   * so users can check captions on videos owned by their own YouTube channel.
+   */
+  const connectYouTubeCaptions = useCallback(async (): Promise<string | null> => {
+    setYoutubeAuthBusy(true)
+    setAuthError(null)
+    try {
+      const ytProvider = new GoogleAuthProvider()
+      ytProvider.addScope('https://www.googleapis.com/auth/youtube.force-ssl')
+      ytProvider.setCustomParameters({ prompt: 'consent' })
+      const result = await signInWithPopup(auth, ytProvider)
+      tokenRef.current = await result.user.getIdToken()
+      const oauthCred = GoogleAuthProvider.credentialFromResult(result)
+      const accessToken = oauthCred?.accessToken ?? null
+      setYoutubeAccessToken(accessToken)
+      if (!accessToken) {
+        setAuthError('Google sign-in completed, but YouTube captions permission was not granted.')
+      }
+      return accessToken
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setAuthError('YouTube account authorization could not be completed.')
+      }
+      return null
+    } finally {
+      setYoutubeAuthBusy(false)
+    }
+  }, [])
+
+  const clearYouTubeAccess = useCallback(() => {
+    setYoutubeAccessToken(null)
+  }, [])
+
   const signOut = useCallback(async () => {
     setAuthError(null)
     tokenRef.current = null
+    setYoutubeAccessToken(null)
     await firebaseSignOut(auth)
   }, [])
 
@@ -84,8 +133,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         signingIn,
         authError,
+        youtubeAccessToken,
+        youtubeAuthBusy,
         getToken,
         signInWithGoogle,
+        connectYouTubeCaptions,
+        clearYouTubeAccess,
         signOut,
         clearAuthError,
       }}

@@ -1,11 +1,15 @@
 import type { PlaybackSource } from '@/lib/lyricverse/playback/types'
-import {
-  statusMessageFor,
-  type LyricAcquisitionStatus,
-  type LyricMatchCandidate,
-} from '@/src/services/lyrics/lyricProvider'
 import { lyricEngine } from './LyricEngine'
-import type { ConstellationMode, LyricWord, Song, SynchronizerSnapshot } from './types'
+import type {
+  AlignmentStatus,
+  ConstellationMode,
+  DiscoveryState,
+  LyricWord,
+  Song,
+  SynchronizerSnapshot,
+  TimingMethod,
+  YouTubeVideoMetadata,
+} from './types'
 
 type SnapshotListener = (snapshot: SynchronizerSnapshot) => void
 
@@ -18,11 +22,11 @@ export class LyricTimelineSynchronizer {
   private lastError: string | null = null
   private pending = false
   private ended = false
-  private acquisitionStatus: LyricAcquisitionStatus = 'IDLE'
-  private acquisitionMessage = ''
-  private providerName = 'none'
+  private timingMethod: TimingMethod = 'demo-timing'
+  private alignmentStatus: AlignmentStatus = 'idle'
+  private discoveryState: DiscoveryState = 'NO_TRANSCRIPT'
+  private alignmentMessage = ''
   private failedWordCount = 0
-  private candidates: LyricMatchCandidate[] = []
   private listeners = new Set<SnapshotListener>()
   private lastSnapshotKey = ''
   private cachedSnapshot: SynchronizerSnapshot = this.buildSnapshot(0)
@@ -31,11 +35,11 @@ export class LyricTimelineSynchronizer {
     source: PlaybackSource | null,
     song: Song,
     meta?: {
-      acquisitionStatus?: LyricAcquisitionStatus
-      acquisitionMessage?: string
-      providerName?: string
+      timingMethod?: TimingMethod
+      alignmentStatus?: AlignmentStatus
+      discoveryState?: DiscoveryState
+      alignmentMessage?: string
       failedWordCount?: number
-      candidates?: LyricMatchCandidate[]
     },
   ) {
     this.source = source
@@ -44,40 +48,47 @@ export class LyricTimelineSynchronizer {
     this.pending = false
     this.ended = false
 
-    const inferredStatus: LyricAcquisitionStatus =
-      meta?.acquisitionStatus ??
-      (song.words.length === 0
-        ? source
-          ? 'NO_LYRICS'
-          : 'IDLE'
-        : song.timestampType === 'line'
-          ? 'LINE_TIMING_ONLY'
-          : 'WORD_TIMING_AVAILABLE')
+    this.timingMethod =
+      meta?.timingMethod ??
+      song.timingMethod ??
+      (song.origin === 'demo' ? 'demo-timing' : 'manual-timing')
 
-    this.acquisitionStatus = inferredStatus
-    this.acquisitionMessage = meta?.acquisitionMessage ?? statusMessageFor(inferredStatus)
-    this.providerName =
-      meta?.providerName ?? (song.origin === 'demo' ? 'lyricverse-demo' : song.origin === 'lrc' ? 'lrc' : 'none')
+    this.alignmentStatus =
+      meta?.alignmentStatus ??
+      song.alignmentStatus ??
+      (song.words.length > 0 ? 'aligned' : 'idle')
+
+    this.discoveryState =
+      meta?.discoveryState ??
+      song.discoveryState ??
+      (song.words.length === 0
+        ? 'NO_TRANSCRIPT'
+        : song.timestampType === 'line'
+          ? 'LINE_TIMING'
+          : 'WORD_TIMING')
+
+    this.alignmentMessage =
+      meta?.alignmentMessage ?? defaultAlignmentMessage(this.timingMethod, this.alignmentStatus)
     this.failedWordCount = meta?.failedWordCount ?? song.failedWordCount ?? 0
-    this.candidates = meta?.candidates ?? []
 
     lyricEngine.setSong(song)
     this.syncNow(true)
     this.startLoop()
   }
 
-  setAcquisitionState(state: {
-    status: LyricAcquisitionStatus
-    message?: string
-    providerName?: string
+  setAlignmentState(state: {
+    timingMethod?: TimingMethod
+    alignmentStatus: AlignmentStatus
+    discoveryState?: DiscoveryState
+    alignmentMessage?: string
     failedWordCount?: number
-    candidates?: LyricMatchCandidate[]
   }) {
-    this.acquisitionStatus = state.status
-    this.acquisitionMessage = state.message ?? statusMessageFor(state.status)
-    if (state.providerName !== undefined) this.providerName = state.providerName
+    if (state.timingMethod) this.timingMethod = state.timingMethod
+    if (state.discoveryState) this.discoveryState = state.discoveryState
+    this.alignmentStatus = state.alignmentStatus
+    this.alignmentMessage =
+      state.alignmentMessage ?? defaultAlignmentMessage(this.timingMethod, state.alignmentStatus)
     if (state.failedWordCount !== undefined) this.failedWordCount = state.failedWordCount
-    if (state.candidates !== undefined) this.candidates = state.candidates
     this.syncNow(true)
   }
 
@@ -125,7 +136,7 @@ export class LyricTimelineSynchronizer {
     return this.source
   }
 
-  /** High-precision audio clock (with sync offset) read directly by the 3D render loop every frame. */
+  /** High-precision audio/YouTube clock (with sync offset) read directly every animation frame. */
   getTime(): number {
     const duration = this.source?.duration() ?? this.song.durationSec ?? null
     const raw = (this.source?.getTime() ?? 0) + this.syncOffsetMs / 1000
@@ -152,11 +163,11 @@ export class LyricTimelineSynchronizer {
     }
   }
 
-  /** Immediately recalculates timeline state (e.g., on seek, pause, resume, track swap, mode change). */
+  /** Immediately recalculates timeline state (on seek, pause, resume, track swap, mode change). */
   syncNow(forceEmit = false) {
     const time = this.getTime()
     const next = this.buildSnapshot(time)
-    const quantizedTime = Math.floor(next.currentTime * 10)
+    const quantizedTime = Math.floor(next.currentTime * 30)
     const key = [
       next.status,
       next.mode,
@@ -170,11 +181,14 @@ export class LyricTimelineSynchronizer {
       quantizedTime,
       next.playbackRate,
       next.syncOffsetMs,
-      next.acquisitionStatus,
-      next.providerName,
+      next.timingMethod,
+      next.alignmentStatus,
+      next.discoveryState,
       next.timestampType,
+      next.youtubeVideo?.videoId ?? '',
+      next.totalWordCount,
+      next.alignedWordCount,
       next.failedWordCount,
-      next.candidates.length,
       next.error ?? '',
     ].join('|')
 
@@ -222,8 +236,13 @@ export class LyricTimelineSynchronizer {
     const status = this.currentStatus(time, duration)
     const currentWord = lyricEngine.getWord(evaluation.currentWordIndex)
     const nextWord = lyricEngine.getWord(evaluation.nextWordIndex)
-    const timestampType =
-      this.song.words.length === 0 ? 'none' : this.song.timestampType === 'line' ? 'line' : 'word'
+    const alignedWordCount = this.song.words.reduce(
+      (acc, w) => acc + ((w.confidence ?? 1) >= 0.5 ? 1 : 0),
+      0,
+    )
+    const timestampType: 'word' | 'line' | 'none' =
+      this.song.words.length === 0 ? 'none' : this.song.timestampType ?? 'word'
+    const youtubeVideo: YouTubeVideoMetadata | null = this.song.youtubeVideo ?? null
 
     return {
       isPlaying: status === 'playing',
@@ -246,16 +265,36 @@ export class LyricTimelineSynchronizer {
       activeWords: evaluation.activeWords,
       renderedStarCount: evaluation.renderedStarCount,
       connectionCount: evaluation.connectionCount,
-      acquisitionStatus: this.acquisitionStatus,
-      acquisitionMessage: this.acquisitionMessage,
-      providerName: this.providerName,
+      timingMethod: this.timingMethod,
+      alignmentStatus: this.alignmentStatus,
+      discoveryState: this.discoveryState,
       timestampType,
-      retrievedWordCount: this.song.words.length,
+      alignmentMessage: this.alignmentMessage,
+      youtubeVideo,
+      totalWordCount: this.song.words.length,
+      alignedWordCount,
       failedWordCount: Math.max(this.failedWordCount, evaluation.failedWordCount),
       syncOffsetMs: this.syncOffsetMs,
-      candidates: this.candidates,
     }
   }
+}
+
+function defaultAlignmentMessage(method: TimingMethod, status: AlignmentStatus): string {
+  if (status === 'discovering') return 'Checking official YouTube metadata and authorised transcripts...'
+  if (status === 'preprocessing') return 'Decoding audio waveform for local alignment...'
+  if (status === 'aligning') return 'Aligning spoken lyrics onto audio timeline...'
+  if (status === 'line-fallback' || method === 'line-fallback') {
+    return 'Line Timing Only · Lower-precision phrase constellation (word timestamps unavailable).'
+  }
+  if (status === 'unavailable') {
+    return "We couldn't find an authorised transcript for this video. Attach an LRC file or upload your own audio and LRC."
+  }
+  if (status === 'error') return 'Alignment encountered an error.'
+  if (method === 'demo-timing') return 'Demo Timing · Pre-authored beat-locked word constellation.'
+  if (method === 'lrc-word') return 'Enhanced LRC · Word-by-word timestamp constellation.'
+  if (method === 'lrc-line') return 'Synced LRC · Line-timed lyrics paced word-by-word.'
+  if (method === 'accurate-alignment') return 'Accurate Alignment · Word-level lyric synchronization.'
+  return 'Manual Timing · User-assigned word timestamps.'
 }
 
 export const lyricTimelineSynchronizer = new LyricTimelineSynchronizer()

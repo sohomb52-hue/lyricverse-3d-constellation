@@ -9,6 +9,7 @@ import { CosmosCanvas } from './cosmos/cosmos-canvas'
 import { VoidIntro } from './intro/void-intro'
 import { LyricHud } from './hud/lyric-hud'
 import { PlayerControls } from './controls/player-controls'
+import { YouTubePlayerHost } from './player/youtube-player-host'
 import { MediaSheet } from './sheets/media-sheet'
 import { SettingsSheet } from './sheets/settings-sheet'
 import { SyncDebugPanel } from './debug/sync-debug-panel'
@@ -155,6 +156,7 @@ function Experience() {
   return (
     <>
       <CosmosCanvas />
+      <YouTubePlayerHost />
       <LyricHud />
       <PlayerControls />
       <MediaSheet />

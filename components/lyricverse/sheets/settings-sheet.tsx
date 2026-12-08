@@ -4,8 +4,8 @@ import { useId, type ReactNode } from 'react'
 import { useAuth } from '@/components/lyricverse/auth/auth-context'
 import { MODES } from '@/lib/lyricverse/constellation/layout'
 import { MODE_LABELS, PALETTES, THEME_IDS } from '@/lib/lyricverse/constellation/palettes'
-import { setPlaybackRate, setVolume } from '@/lib/lyricverse/session'
-import { updateEffects, updateUi, usePlaybackState, useUiState } from '@/lib/lyricverse/state'
+import { setPlaybackRate, setSyncOffsetMs, setVolume } from '@/lib/lyricverse/session'
+import { updateEffects, updateUi, usePlaybackState, useSynchronizerSnapshot, useUiState } from '@/lib/lyricverse/state'
 import type { EffectSettings, QualitySetting } from '@/lib/lyricverse/types'
 import { cn } from '@/lib/utils'
 import { SheetFrame } from './sheet-frame'
@@ -40,6 +40,7 @@ const SELECT =
 export function SettingsSheet() {
   const ui = useUiState()
   const playback = usePlaybackState()
+  const snap = useSynchronizerSnapshot()
   const { user, signingIn, authError, signInWithGoogle, signOut } = useAuth()
   if (!ui.settingsOpen) return null
 
@@ -183,6 +184,48 @@ export function SettingsSheet() {
           step={0.05}
           onChange={(value) => void setVolume(value)}
         />
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between text-sm text-stellar-white/85">
+            <span>Lyric sync offset</span>
+            <output className="font-mono text-xs tabular-nums text-star-glow">
+              {snap.syncOffsetMs > 0 ? `+${snap.syncOffsetMs} ms` : `${snap.syncOffsetMs} ms`}
+            </output>
+          </div>
+          <input
+            type="range"
+            aria-label="Lyric sync offset in milliseconds"
+            min={-2000}
+            max={2000}
+            step={50}
+            value={snap.syncOffsetMs}
+            onChange={(event) => setSyncOffsetMs(Number(event.target.value))}
+            className="w-full accent-star-glow"
+          />
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setSyncOffsetMs(snap.syncOffsetMs - 100)}
+              className="rounded-lg border border-white/15 px-2.5 py-1 text-stellar-white/80 hover:border-star-glow"
+            >
+              -100 ms (Earlier)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSyncOffsetMs(0)}
+              className="rounded-lg border border-white/10 px-2.5 py-1 text-stellar-white/60 hover:border-star-glow hover:text-stellar-white"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setSyncOffsetMs(snap.syncOffsetMs + 100)}
+              className="rounded-lg border border-white/15 px-2.5 py-1 text-stellar-white/80 hover:border-star-glow"
+            >
+              +100 ms (Later)
+            </button>
+          </div>
+        </div>
 
         <Group legend="Effects">
           <div className="flex flex-col gap-3">

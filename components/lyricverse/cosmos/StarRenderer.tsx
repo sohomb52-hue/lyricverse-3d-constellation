@@ -188,9 +188,9 @@ export function StarRenderer({ model, settings, gesture }: StarRendererProps) {
     const rippleOn = !reduceMotion && (effects.gravity || mode === 'wave')
     const isWave = mode === 'wave'
 
-    if (scratch.lastTime !== null && (time < scratch.lastTime || time - scratch.lastTime > 1.5)) {
+    if (scratch.lastTime !== null && (time < scratch.lastTime - 0.25 || time - scratch.lastTime > 1.5)) {
       objects.wordBursts.reset()
-      if (time < scratch.lastTime) {
+      if (time < scratch.lastTime - 0.25) {
         model.ripples.ripples.forEach((ripple) => {
           ripple.active = false
         })
@@ -200,24 +200,19 @@ export function StarRenderer({ model, settings, gesture }: StarRendererProps) {
 
     const morph = 1 - Math.exp(-dt * (reduceMotion ? 1.4 : MORPH_RATE))
     const targets = model.layout.targets[mode]
-    const spin = mode === 'galaxy' ? time * 0.045 : 0
-    const cos = Math.cos(spin)
-    const sin = Math.sin(spin)
 
     for (let i = 0; i < count; i++) {
       const o = i * 3
-      const tx = targets[o] * cos + targets[o + 2] * sin
-      const tz = -targets[o] * sin + targets[o + 2] * cos
-      positions[o] += (tx - positions[o]) * morph
+      positions[o] += (targets[o] - positions[o]) * morph
       positions[o + 1] += (targets[o + 1] - positions[o + 1]) * morph
-      positions[o + 2] += (tz - positions[o + 2]) * morph
+      positions[o + 2] += (targets[o + 2] - positions[o + 2]) * morph
     }
 
     displaced.set(positions)
     if (isWave && !reduceMotion) {
       for (let i = 0; i < count; i++) {
         const o = i * 3
-        displaced[o + 1] += Math.sin(displaced[o] * 0.45 + time * 1.35 + i * 0.18) * 0.28 * amplitude
+        displaced[o + 1] += Math.sin(displaced[o] * 0.45 + time * 1.35 + i * 0.18) * 0.24 * amplitude
       }
     }
 

@@ -1,18 +1,24 @@
-import { createSongFromLines } from '@/src/engines/lyrics/LyricParser'
-import type { LyricLine, SectionKind, Song, SongSection } from './types'
+import type { LyricLine, SectionKind, Song, SongSection, WordRecord } from './types'
 
-const GAP = 0.8
+interface DemoLineSpec {
+  text: string
+  /** Optional custom beat offsets [beatOffsetFromBarStart, durationBeats] per word; otherwise syllable-weighted across 3.4 beats. */
+  burst?: boolean
+}
 
 interface Stanza {
   section: SectionKind
-  lineSeconds: number
-  lines: { text: string; burst?: boolean }[]
+  bars: number
+  lines: DemoLineSpec[]
 }
+
+const TRACK_1_BAR_SECONDS = 3.0 // 80 BPM (0.75s per beat, 4 beats per bar)
+const TRACK_2_BAR_SECONDS = 3.2 // 75 BPM (0.80s per beat, 4 beats per bar)
 
 const TRACK_1_STANZAS: Stanza[] = [
   {
     section: 'verse',
-    lineSeconds: 3.6,
+    bars: 4,
     lines: [
       { text: 'Somewhere past the silver tide' },
       { text: 'a single ember learns to breathe' },
@@ -22,7 +28,7 @@ const TRACK_1_STANZAS: Stanza[] = [
   },
   {
     section: 'chorus',
-    lineSeconds: 3.6,
+    bars: 4,
     lines: [
       { text: 'Burn bright, you little wandering suns' },
       { text: 'we are the words that made the sky' },
@@ -31,8 +37,13 @@ const TRACK_1_STANZAS: Stanza[] = [
     ],
   },
   {
+    section: 'intro',
+    bars: 1,
+    lines: [],
+  },
+  {
     section: 'verse',
-    lineSeconds: 3.6,
+    bars: 4,
     lines: [
       { text: 'Lift every name the sky forgot' },
       { text: 'a hundred voices, one slow tide' },
@@ -42,7 +53,7 @@ const TRACK_1_STANZAS: Stanza[] = [
   },
   {
     section: 'chorus',
-    lineSeconds: 3.6,
+    bars: 4,
     lines: [
       { text: 'Burn bright, you little wandering suns' },
       { text: 'we are the words that made the sky' },
@@ -52,7 +63,7 @@ const TRACK_1_STANZAS: Stanza[] = [
   },
   {
     section: 'bridge',
-    lineSeconds: 4,
+    bars: 2,
     lines: [
       { text: 'Hold still, the orbit is listening' },
       { text: 'hush now, the constellations hum' },
@@ -60,7 +71,7 @@ const TRACK_1_STANZAS: Stanza[] = [
   },
   {
     section: 'chorus',
-    lineSeconds: 3.6,
+    bars: 4,
     lines: [
       { text: 'Burn bright, you little wandering suns' },
       { text: 'we are the words that made the sky' },
@@ -70,7 +81,7 @@ const TRACK_1_STANZAS: Stanza[] = [
   },
   {
     section: 'outro',
-    lineSeconds: 4.5,
+    bars: 2,
     lines: [{ text: 'Every word a star, every star a song' }],
   },
 ]
@@ -78,7 +89,7 @@ const TRACK_1_STANZAS: Stanza[] = [
 const TRACK_2_STANZAS: Stanza[] = [
   {
     section: 'verse',
-    lineSeconds: 3.8,
+    bars: 4,
     lines: [
       { text: 'Drifting through the quiet blue' },
       { text: 'lanterns wake along the rim' },
@@ -88,7 +99,7 @@ const TRACK_2_STANZAS: Stanza[] = [
   },
   {
     section: 'chorus',
-    lineSeconds: 3.6,
+    bars: 4,
     lines: [
       { text: 'Rise like aurora over frozen seas' },
       { text: 'draw every memory in glowing lines' },
@@ -98,7 +109,7 @@ const TRACK_2_STANZAS: Stanza[] = [
   },
   {
     section: 'bridge',
-    lineSeconds: 4.2,
+    bars: 2,
     lines: [
       { text: 'Between the beats a comet falls' },
       { text: 'and gravity remembers all' },
@@ -106,7 +117,7 @@ const TRACK_2_STANZAS: Stanza[] = [
   },
   {
     section: 'chorus',
-    lineSeconds: 3.6,
+    bars: 4,
     lines: [
       { text: 'Rise like aurora over frozen seas' },
       { text: 'draw every memory in glowing lines' },
@@ -116,60 +127,119 @@ const TRACK_2_STANZAS: Stanza[] = [
   },
   {
     section: 'outro',
-    lineSeconds: 4.5,
+    bars: 2,
     lines: [{ text: 'Stillness remains where the constellations shine' }],
   },
 ]
 
-function buildTimeline(stanzas: Stanza[], introSeconds: number, durationSec: number) {
+function estimateSyllables(token: string): number {
+  const clean = token.toLowerCase().replace(/[^a-z]/g, '')
+  if (!clean) return 1
+  const groups = clean.match(/[aeiouy]+/g)
+  return Math.max(1, groups ? groups.length : 1)
+}
+
+function buildBeatLockedTimeline(stanzas: Stanza[], introBars: number, barSeconds: number) {
   const lines: LyricLine[] = []
-  const sections: SongSection[] = [{ kind: 'intro', start: 0, end: introSeconds }]
-  let cursor = introSeconds
+  const words: WordRecord[] = []
+  const introDuration = Math.round(introBars * barSeconds * 1000) / 1000
+  const sections: SongSection[] = [{ kind: 'intro', start: 0, end: introDuration }]
+
+  let cursor = introDuration
 
   for (const stanza of stanzas) {
     const sectionStart = cursor
-    for (const line of stanza.lines) {
-      lines.push({
-        text: line.text,
-        start: Math.round(cursor * 100) / 100,
-        end: Math.round((cursor + stanza.lineSeconds) * 100) / 100,
-        burst: line.burst,
-      })
-      cursor += stanza.lineSeconds
+    const sectionLength = stanza.bars * barSeconds
+
+    if (stanza.lines.length > 0) {
+      const barsPerLine = stanza.bars / stanza.lines.length
+      const lineWindow = barsPerLine * barSeconds
+
+      for (const spec of stanza.lines) {
+        const lineStart = Math.round(cursor * 1000) / 1000
+        const breathGap = Math.min(0.45, lineWindow * 0.14)
+        const vocalEnd = Math.round((cursor + lineWindow - breathGap) * 1000) / 1000
+        const lineIndex = lines.length
+
+        lines.push({
+          text: spec.text,
+          start: lineStart,
+          end: Math.round((cursor + lineWindow) * 1000) / 1000,
+          burst: spec.burst,
+        })
+
+        const tokens = spec.text.split(/\s+/).filter(Boolean)
+        const weights = tokens.map((token) => estimateSyllables(token) + (/[,.!?]$/.test(token) ? 0.65 : 0))
+        const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1
+        const activeSpan = Math.max(vocalEnd - lineStart, 0.4)
+
+        let wordCursor = lineStart
+        for (let k = 0; k < tokens.length; k++) {
+          const share = (activeSpan * weights[k]) / totalWeight
+          const start = Math.round(wordCursor * 1000) / 1000
+          wordCursor += share
+          const end = Math.round(Math.max(start + 0.14, wordCursor - 0.03) * 1000) / 1000
+          words.push({
+            index: words.length,
+            lineIndex,
+            text: tokens[k],
+            start,
+            end,
+            confidence: 1,
+          })
+        }
+
+        cursor += lineWindow
+      }
+    } else {
+      cursor += sectionLength
     }
-    const sectionEnd = cursor
-    sections.push({ kind: stanza.section, start: sectionStart, end: sectionEnd })
-    cursor += GAP
+
+    sections.push({
+      kind: stanza.section,
+      start: Math.round(sectionStart * 1000) / 1000,
+      end: Math.round(cursor * 1000) / 1000,
+    })
   }
 
-  sections.push({ kind: 'outro', start: Math.max(introSeconds, cursor - GAP), end: durationSec })
-  return { lines, sections }
+  const totalDuration = Math.round(cursor * 1000) / 1000
+  return { lines, words, sections, totalDuration }
 }
 
-const track1Timeline = buildTimeline(TRACK_1_STANZAS, 4.2, 98)
-const track2Timeline = buildTimeline(TRACK_2_STANZAS, 3.6, 76)
+const track1 = buildBeatLockedTimeline(TRACK_1_STANZAS, 1, TRACK_1_BAR_SECONDS)
+const track2 = buildBeatLockedTimeline(TRACK_2_STANZAS, 1, TRACK_2_BAR_SECONDS)
 
-export const DEMO_SONG: Song = createSongFromLines({
+export const DEMO_SONG: Song = {
   id: 'demo-orbit-of-small-lights',
   title: 'Orbit of Small Lights',
   artist: 'LYRICVERSE Demo I',
   origin: 'demo',
   timing: 'authored',
-  durationSec: 98,
-  lines: track1Timeline.lines,
-  sections: track1Timeline.sections,
-})
+  timingMethod: 'demo-timing',
+  alignmentStatus: 'aligned',
+  timestampType: 'word',
+  failedWordCount: 0,
+  durationSec: track1.totalDuration,
+  lines: track1.lines,
+  words: track1.words,
+  sections: track1.sections,
+}
 
-export const DEMO_SONG_TWO: Song = createSongFromLines({
+export const DEMO_SONG_TWO: Song = {
   id: 'demo-aether-drift',
   title: 'Aether Drift',
   artist: 'LYRICVERSE Demo II',
   origin: 'demo',
   timing: 'authored',
-  durationSec: 76,
-  lines: track2Timeline.lines,
-  sections: track2Timeline.sections,
-})
+  timingMethod: 'demo-timing',
+  alignmentStatus: 'aligned',
+  timestampType: 'word',
+  failedWordCount: 0,
+  durationSec: track2.totalDuration,
+  lines: track2.lines,
+  words: track2.words,
+  sections: track2.sections,
+}
 
 export const DEMO_SONGS: Song[] = [DEMO_SONG, DEMO_SONG_TWO]
-export const DEMO_DURATION = 98
+export const DEMO_DURATION = track1.totalDuration

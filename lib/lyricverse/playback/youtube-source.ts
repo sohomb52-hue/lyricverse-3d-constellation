@@ -1,34 +1,34 @@
 import type { PlaybackSource } from './types'
 
 interface YTPlayerInstance {
-  playVideo: () => void
-  pauseVideo: () => void
-  seekTo: (seconds: number, allowSeekAhead?: boolean) => void
-  getCurrentTime: () => number
-  getDuration: () => number
-  getPlayerState: () => number
-  setVolume: (volume: number) => void
-  setPlaybackRate: (rate: number) => void
-  getVideoData?: () => { title?: string; author?: string; video_id?: string }
-  destroy: () => void
+  playVideo(): void
+  pauseVideo(): void
+  seekTo(seconds: number, allowSeekAhead: boolean): void
+  getCurrentTime(): number
+  getDuration(): number
+  getPlayerState(): number
+  setVolume(volume: number): void
+  setPlaybackRate(suggestedRate: number): void
+  destroy(): void
 }
 
-interface YTGlobal {
+interface YTNamespace {
   Player: new (
-    element: HTMLElement | string,
+    element: HTMLElement,
     options: {
       videoId: string
-      width?: number | string
-      height?: number | string
-      playerVars?: Record<string, string | number>
+      width?: string | number
+      height?: string | number
+      playerVars?: Record<string, number | string>
       events?: {
-        onReady?: (event: { target: YTPlayerInstance }) => void
-        onStateChange?: (event: { data: number; target: YTPlayerInstance }) => void
+        onReady?: () => void
+        onStateChange?: (event: { data: number }) => void
         onError?: (event: { data: number }) => void
       }
     },
   ) => YTPlayerInstance
   PlayerState?: {
+    UNSTARTED: number
     ENDED: number
     PLAYING: number
     PAUSED: number
@@ -39,94 +39,54 @@ interface YTGlobal {
 
 declare global {
   interface Window {
-    YT?: YTGlobal
+    YT?: YTNamespace
     onYouTubeIframeAPIReady?: () => void
   }
 }
 
-const VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/
-let apiPromise: Promise<YTGlobal> | null = null
+let apiPromise: Promise<YTNamespace> | null = null
+let hostContainer: HTMLElement | null = null
+const hostListeners = new Set<() => void>()
 
-/**
- * Extracts a canonical 11-character YouTube video ID from a URL or ID string.
- */
-export function extractYouTubeVideoId(raw: string): string | null {
-  const input = raw.trim()
-  if (!input) return null
-  if (VIDEO_ID_PATTERN.test(input)) return input
-
-  let parsed: URL
-  try {
-    parsed = new URL(input.startsWith('http') ? input : `https://${input}`)
-  } catch {
-    return null
-  }
-
-  const host = parsed.hostname.replace(/^(www\.|m\.|music\.)/, '').toLowerCase()
-  if (host === 'youtu.be') {
-    const candidate = parsed.pathname.split('/').filter(Boolean)[0] ?? ''
-    return VIDEO_ID_PATTERN.test(candidate) ? candidate : null
-  }
-
-  if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
-    const vParam = parsed.searchParams.get('v') ?? ''
-    if (VIDEO_ID_PATTERN.test(vParam)) return vParam
-
-    const segments = parsed.pathname.split('/').filter(Boolean)
-    if (segments.length >= 2 && ['embed', 'shorts', 'live', 'v'].includes(segments[0])) {
-      return VIDEO_ID_PATTERN.test(segments[1]) ? segments[1] : null
-    }
-  }
-
-  return null
+export function registerYouTubePlayerHost(el: HTMLElement | null) {
+  hostContainer = el
+  for (const fn of hostListeners) fn()
 }
 
-/**
- * Attempts to read public track title/author metadata from YouTube oEmbed.
- */
-export async function fetchYouTubeMetadata(
-  videoId: string,
-): Promise<{ title?: string; author?: string }> {
-  try {
-    const targetUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
-    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`
-    const response = await fetch(oembedUrl, { signal: AbortSignal.timeout(4000) })
-    if (!response.ok) return {}
-    const data = (await response.json()) as { title?: unknown; author_name?: unknown }
-    return {
-      title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : undefined,
-      author: typeof data.author_name === 'string' && data.author_name.trim() ? data.author_name.trim() : undefined,
+function waitForHostContainer(timeoutMs = 3000): Promise<HTMLElement> {
+  if (hostContainer && hostContainer.isConnected) return Promise.resolve(hostContainer)
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      hostListeners.delete(check)
+      reject(new Error('YouTube player container is unavailable.'))
+    }, timeoutMs)
+
+    const check = () => {
+      if (hostContainer && hostContainer.isConnected) {
+        window.clearTimeout(timer)
+        hostListeners.delete(check)
+        resolve(hostContainer)
+      }
     }
-  } catch {
-    return {}
-  }
+    hostListeners.add(check)
+  })
 }
 
-function loadYouTubeIframeApi(): Promise<YTGlobal> {
+function loadYouTubeIframeApi(): Promise<YTNamespace> {
   if (typeof window === 'undefined') {
-    return Promise.reject(new Error('YouTube playback requires a browser environment.'))
+    return Promise.reject(new Error('YouTube IFrame API can only run in a browser.'))
   }
   if (window.YT?.Player) {
     return Promise.resolve(window.YT)
   }
   if (apiPromise) return apiPromise
 
-  apiPromise = new Promise<YTGlobal>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      apiPromise = null
-      reject(new Error('Timed out loading YouTube audio player.'))
-    }, 12000)
-
-    const previousReady = window.onYouTubeIframeAPIReady
+  apiPromise = new Promise<YTNamespace>((resolve, reject) => {
+    const prevReady = window.onYouTubeIframeAPIReady
     window.onYouTubeIframeAPIReady = () => {
-      previousReady?.()
-      window.clearTimeout(timeout)
-      if (window.YT?.Player) {
-        resolve(window.YT)
-      } else {
-        apiPromise = null
-        reject(new Error('YouTube IFrame API failed to initialize.'))
-      }
+      prevReady?.()
+      if (window.YT?.Player) resolve(window.YT)
+      else reject(new Error('YouTube IFrame API loaded without Player constructor.'))
     }
 
     const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]')
@@ -135,182 +95,282 @@ function loadYouTubeIframeApi(): Promise<YTGlobal> {
       script.src = 'https://www.youtube.com/iframe_api'
       script.async = true
       script.onerror = () => {
-        window.clearTimeout(timeout)
         apiPromise = null
-        reject(new Error('Could not load the YouTube player script.'))
+        reject(new Error('Failed to load the official YouTube IFrame Player API.'))
       }
       document.head.appendChild(script)
     }
+
+    window.setTimeout(() => {
+      if (!window.YT?.Player) {
+        apiPromise = null
+        reject(new Error('Timed out waiting for YouTube IFrame Player API.'))
+      }
+    }, 12000)
   })
 
   return apiPromise
 }
 
-function mapYouTubeError(code: number): string {
+function mapYouTubePlayerError(code: number): string {
   switch (code) {
     case 2:
       return 'Invalid YouTube video ID.'
     case 5:
-      return 'HTML5 player error occurred while loading this YouTube audio.'
+      return 'YouTube HTML5 playback error occurred in this browser.'
     case 100:
-      return 'This YouTube video was not found or has been removed.'
+      return 'This YouTube video was removed or marked private.'
     case 101:
     case 150:
-      return 'The owner of this YouTube video disabled embedded playback.'
+      return 'The video owner disabled embedded playback on external sites.'
     default:
-      return 'Unable to play audio from this YouTube link.'
+      return `YouTube player reported error code ${code}.`
   }
 }
 
+export interface YouTubeSourceCallbacks {
+  onStatusChange?: (state: {
+    playing: boolean
+    buffering: boolean
+    ended: boolean
+    error: string | null
+  }) => void
+  onTimeSync?: () => void
+}
+
 /**
- * Audio-only hidden YouTube IFrame Player source.
- * Never displays video over the 3D cosmic universe; provides live playback time for lyric sync.
+ * Official YouTube IFrame Player API PlaybackSource.
+ * Reads playback time directly from `YT.Player.getCurrentTime()` so the
+ * YouTube video timeline drives the constellation directly.
  */
 export async function createYouTubeSource(
   videoId: string,
-  titleOverride?: string,
+  title: string,
+  knownDurationSec: number | null,
+  callbacks?: YouTubeSourceCallbacks,
 ): Promise<PlaybackSource> {
-  const YT = await loadYouTubeIframeApi()
+  const [YT, container] = await Promise.all([loadYouTubeIframeApi(), waitForHostContainer()])
 
-  return new Promise<PlaybackSource>((resolve, reject) => {
-    const container = document.createElement('div')
-    container.setAttribute('aria-hidden', 'true')
-    container.style.position = 'fixed'
-    container.style.left = '-9999px'
-    container.style.top = '0'
-    container.style.width = '1px'
-    container.style.height = '1px'
-    container.style.overflow = 'hidden'
-    container.style.opacity = '0'
-    container.style.pointerEvents = 'none'
+  // Create an inner mount element owned by YT.Player so React never conflicts with DOM replacement
+  container.replaceChildren()
+  const mountEl = document.createElement('div')
+  mountEl.className = 'w-full h-full'
+  container.appendChild(mountEl)
 
-    const mountNode = document.createElement('div')
-    container.appendChild(mountNode)
-    document.body.appendChild(container)
+  let player: YTPlayerInstance | null = null
+  let playing = false
+  let buffering = false
+  let ready = false
+  let destroyed = false
+  let playbackRate = 1
+  let pendingPlay = false
+  let pendingVolume = 90
+  let endedHandler: (() => void) | null = null
 
-    let destroyed = false
-    let settled = false
-    let playing = false
-    let endedHandler: (() => void) | null = null
-    let player: YTPlayerInstance | null = null
+  // Authoritative anchor from player.getCurrentTime() with monotonic sub-tick smoothing while playing
+  let anchorPlayerTime = 0
+  let anchorPerfMs = performance.now()
+  let lastRawPlayerTime = 0
+  let lastReportedTime = 0
 
-    const readyTimeout = window.setTimeout(() => {
-      if (!settled) {
-        settled = true
-        container.remove()
-        reject(new Error('YouTube player took too long to become ready.'))
-      }
-    }, 15000)
+  const playerStatePlaying = YT.PlayerState?.PLAYING ?? 1
+  const playerStatePaused = YT.PlayerState?.PAUSED ?? 2
+  const playerStateEnded = YT.PlayerState?.ENDED ?? 0
+  const playerStateBuffering = YT.PlayerState?.BUFFERING ?? 3
 
-    const cleanRemove = () => {
-      destroyed = true
-      endedHandler = null
-      try {
-        player?.destroy()
-      } catch {
-        // Ignore teardown errors
-      }
-      container.remove()
+  const syncAnchorFromPlayer = () => {
+    if (!player || !ready) return 0
+    const raw = player.getCurrentTime()
+    if (!Number.isFinite(raw) || raw < 0) return anchorPlayerTime
+    const now = performance.now()
+    // Detect an explicit user seek inside the YouTube iframe itself (> 0.6s jump backward or > 1.5s jump forward)
+    const userScrubbedInIframe = raw < lastReportedTime - 0.6 || raw > lastReportedTime + 1.5
+    if (userScrubbedInIframe) {
+      lastRawPlayerTime = raw
+      anchorPlayerTime = raw
+      anchorPerfMs = now
+      lastReportedTime = raw
+      return raw
     }
+    if (Math.abs(raw - lastRawPlayerTime) > 0.002 || !playing || buffering) {
+      lastRawPlayerTime = raw
+      // Keep anchor at least at lastReportedTime during active playback to avoid 20-80ms backward snaps on YT 250ms ticks
+      anchorPlayerTime = playing && !buffering ? Math.max(raw, lastReportedTime) : raw
+      anchorPerfMs = now
+      if (!playing || buffering) {
+        lastReportedTime = raw
+      }
+    }
+    return raw
+  }
 
-    player = new YT.Player(mountNode, {
+  await new Promise<void>((resolve, reject) => {
+    const readyTimeout = window.setTimeout(() => {
+      if (!ready && !destroyed) {
+        reject(new Error('YouTube player took too long to initialize.'))
+      }
+    }, 14000)
+
+    player = new YT.Player(mountEl, {
       videoId,
-      width: 1,
-      height: 1,
+      width: '100%',
+      height: '100%',
       playerVars: {
         autoplay: 0,
-        controls: 0,
-        disablekb: 1,
-        fs: 0,
-        iv_load_policy: 3,
+        controls: 1,
+        enablejsapi: 1,
         modestbranding: 1,
         playsinline: 1,
         rel: 0,
         origin: window.location.origin,
       },
       events: {
-        onReady: ({ target }) => {
-          if (destroyed) {
-            cleanRemove()
-            return
-          }
+        onReady: () => {
           window.clearTimeout(readyTimeout)
-          if (settled) return
-          settled = true
-
-          const videoData = target.getVideoData?.()
-          const resolvedTitle = titleOverride?.trim() || videoData?.title?.trim() || `YouTube (${videoId})`
-
-          resolve({
-            kind: 'youtube',
-            title: resolvedTitle,
-            duration: () => {
-              const d = target.getDuration()
-              return Number.isFinite(d) && d > 0 ? d : null
-            },
-            getTime: () => {
-              const t = target.getCurrentTime()
-              return Number.isFinite(t) && t >= 0 ? t : 0
-            },
-            isPlaying: () => {
-              const state = target.getPlayerState()
-              return state === (YT.PlayerState?.PLAYING ?? 1) || playing
-            },
-            play: async () => {
-              const dur = target.getDuration()
-              const curr = target.getCurrentTime()
-              if (Number.isFinite(dur) && dur > 0 && curr >= dur - 0.15) {
-                target.seekTo(0, true)
-              }
-              target.playVideo()
-              playing = true
-            },
-            pause: () => {
-              target.pauseVideo()
-              playing = false
-            },
-            seek: (seconds: number) => {
-              const dur = target.getDuration()
-              const max = Number.isFinite(dur) && dur > 0 ? dur : seconds
-              const clamped = Math.min(Math.max(seconds, 0), max)
-              target.seekTo(clamped, true)
-            },
-            setVolume: (next: number) => {
-              target.setVolume(Math.round(Math.min(Math.max(next, 0), 1) * 100))
-            },
-            setPlaybackRate: (next: number) => {
-              target.setPlaybackRate(Math.min(Math.max(next, 0.5), 2))
-            },
-            onEnded: (handler) => {
-              endedHandler = handler
-            },
-            destroy: cleanRemove,
-          })
+          if (destroyed) return
+          ready = true
+          player?.setVolume(pendingVolume)
+          player?.setPlaybackRate(playbackRate)
+          if (pendingPlay) {
+            pendingPlay = false
+            player?.playVideo()
+          }
+          callbacks?.onTimeSync?.()
+          resolve()
         },
-        onStateChange: ({ data }) => {
-          const playingCode = YT.PlayerState?.PLAYING ?? 1
-          const endedCode = YT.PlayerState?.ENDED ?? 0
-          if (data === playingCode) {
+        onStateChange: (event) => {
+          if (destroyed) return
+          const st = event.data
+          if (st === playerStatePlaying) {
             playing = true
-          } else if (data === endedCode) {
+            buffering = false
+            syncAnchorFromPlayer()
+            callbacks?.onStatusChange?.({ playing: true, buffering: false, ended: false, error: null })
+          } else if (st === playerStatePaused) {
             playing = false
+            buffering = false
+            syncAnchorFromPlayer()
+            callbacks?.onStatusChange?.({ playing: false, buffering: false, ended: false, error: null })
+          } else if (st === playerStateBuffering) {
+            buffering = true
+            syncAnchorFromPlayer()
+            callbacks?.onStatusChange?.({ playing, buffering: true, ended: false, error: null })
+          } else if (st === playerStateEnded) {
+            playing = false
+            buffering = false
+            syncAnchorFromPlayer()
+            callbacks?.onStatusChange?.({ playing: false, buffering: false, ended: true, error: null })
             endedHandler?.()
-          } else {
-            playing = false
           }
+          callbacks?.onTimeSync?.()
         },
-        onError: ({ data }) => {
+        onError: (event) => {
           window.clearTimeout(readyTimeout)
-          const msg = mapYouTubeError(data)
-          if (!settled) {
-            settled = true
-            cleanRemove()
+          if (destroyed) return
+          playing = false
+          buffering = false
+          const msg = mapYouTubePlayerError(event.data)
+          callbacks?.onStatusChange?.({ playing: false, buffering: false, ended: false, error: msg })
+          if (!ready) {
             reject(new Error(msg))
-          } else {
-            playing = false
           }
         },
       },
     })
   })
+
+  const duration = (): number | null => {
+    if (player && ready) {
+      const d = player.getDuration()
+      if (Number.isFinite(d) && d > 0) return d
+    }
+    return knownDurationSec
+  }
+
+  const getTime = (): number => {
+    const raw = syncAnchorFromPlayer()
+    if (!playing || buffering) return raw
+    // Interpolate purely between iframe ticks, clamped tightly against drift and never ticking backward
+    const elapsedSinceTick = Math.min(0.26, Math.max(0, (performance.now() - anchorPerfMs) / 1000))
+    const interpolated = Math.max(lastReportedTime, anchorPlayerTime + elapsedSinceTick * playbackRate)
+    const maxDur = duration()
+    const bounded = maxDur !== null ? Math.min(interpolated, maxDur) : interpolated
+    lastReportedTime = bounded
+    return bounded
+  }
+
+  const play = async () => {
+    if (destroyed) return
+    if (!ready || !player) {
+      pendingPlay = true
+      return
+    }
+    player.playVideo()
+  }
+
+  const pause = () => {
+    if (!ready || !player || destroyed) return
+    player.pauseVideo()
+    playing = false
+    syncAnchorFromPlayer()
+    callbacks?.onTimeSync?.()
+  }
+
+  const seek = (seconds: number) => {
+    if (!ready || !player || destroyed) return
+    const clamped = Math.max(0, duration() !== null ? Math.min(seconds, duration()!) : seconds)
+    player.seekTo(clamped, true)
+    lastRawPlayerTime = clamped
+    anchorPlayerTime = clamped
+    lastReportedTime = clamped
+    anchorPerfMs = performance.now()
+    callbacks?.onTimeSync?.()
+  }
+
+  const setVolume = (next: number) => {
+    pendingVolume = Math.round(Math.min(Math.max(next, 0), 1) * 100)
+    if (ready && player && !destroyed) {
+      player.setVolume(pendingVolume)
+    }
+  }
+
+  const setPlaybackRate = (next: number) => {
+    const clamped = Math.min(Math.max(next, 0.5), 2)
+    playbackRate = clamped
+    if (ready && player && !destroyed) {
+      player.setPlaybackRate(clamped)
+    }
+  }
+
+  const destroy = () => {
+    if (destroyed) return
+    destroyed = true
+    endedHandler = null
+    try {
+      player?.destroy()
+    } catch {
+      // Ignore cleanup failures
+    }
+    player = null
+    if (container && container.isConnected) {
+      container.replaceChildren()
+    }
+  }
+
+  return {
+    kind: 'youtube',
+    title,
+    duration,
+    getTime,
+    isPlaying: () => playing && !buffering,
+    play,
+    pause,
+    seek,
+    setVolume,
+    setPlaybackRate,
+    onEnded: (handler) => {
+      endedHandler = handler
+    },
+    destroy,
+  }
 }

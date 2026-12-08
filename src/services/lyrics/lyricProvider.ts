@@ -124,12 +124,14 @@ export function toEngineSong(
         })
       }
     } else {
-      // Standard line-level LRC: pace each token sequentially across the active line span
-      // while preserving `timestampType: 'line'` and `timing: 'estimated'` for telemetry honesty.
+      // Standard line-level LRC: pace each word sequentially across the active singing span
+      // using syllable + punctuation cadence so stars stay tight with vocal phrasing.
       const tokens = lineText.split(/\s+/).filter(Boolean)
-      const availableSpan = Math.max(lineEnd - lineStart, 0.35)
-      const vocalSpan = Math.min(availableSpan, Math.max(2.2, tokens.length * 0.78))
-      const weights = tokens.map((token) => Math.max(token.length, 2))
+      const availableSpan = Math.max(lineEnd - lineStart, 0.28)
+      const breathGap = availableSpan > 1.8 ? Math.min(0.38, availableSpan * 0.1) : Math.min(0.06, availableSpan * 0.08)
+      const maxNaturalSpan = Math.max(1.6, tokens.length * 0.56)
+      const vocalSpan = Math.max(0.24, Math.min(availableSpan - breathGap, maxNaturalSpan))
+      const weights = tokens.map((token) => estimateSyllables(token) + (/[,.!?;:]$/.test(token) ? 0.55 : 0))
       const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1
       let cursor = lineStart
 
@@ -137,13 +139,14 @@ export function toEngineSong(
         const portion = (vocalSpan * weights[k]) / totalWeight
         const start = Math.round(cursor * 1000) / 1000
         cursor += portion
-        const end = Math.round(Math.max(cursor, start + 0.08) * 1000) / 1000
+        const end = Math.round(Math.max(cursor - 0.02, start + 0.08) * 1000) / 1000
         words.push({
           index: words.length,
           lineIndex,
           text: tokens[k],
           start,
           end,
+          confidence: 0.72,
         })
       }
     }
@@ -155,10 +158,20 @@ export function toEngineSong(
     artist: track.artist,
     origin: options?.origin ?? 'lrc',
     timing: track.timestampType === 'word' ? 'authored' : 'estimated',
+    timingMethod: track.timestampType === 'word' ? 'lrc-word' : 'lrc-line',
+    alignmentStatus: 'aligned',
+    discoveryState: 'WORD_TIMING',
     timestampType: track.timestampType,
     durationSec: track.duration > 0 ? track.duration : null,
     lines,
     words,
     sections: options?.sections,
   }
+}
+
+function estimateSyllables(token: string): number {
+  const clean = token.toLowerCase().replace(/[^a-z]/g, '')
+  if (!clean) return 1
+  const groups = clean.match(/[aeiouy]+/g)
+  return Math.max(1, groups ? groups.length : 1)
 }

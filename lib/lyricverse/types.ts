@@ -16,6 +16,42 @@ export type QualitySetting = 'auto' | QualityTier
 
 export type TimingQuality = 'authored' | 'estimated'
 
+export type TimingMethod =
+  | 'accurate-alignment'
+  | 'manual-timing'
+  | 'line-fallback'
+  | 'demo-timing'
+  | 'lrc-word'
+  | 'lrc-line'
+
+export type DiscoveryState = 'WORD_TIMING' | 'LINE_TIMING' | 'NO_TRANSCRIPT'
+
+export type AlignmentStatus =
+  | 'idle'
+  | 'discovering'
+  | 'preprocessing'
+  | 'aligning'
+  | 'aligned'
+  | 'line-fallback'
+  | 'manual-ready'
+  | 'unavailable'
+  | 'error'
+
+export interface YouTubeVideoMetadata {
+  videoId: string
+  canonicalUrl: string
+  title: string
+  artist: string
+  channelTitle: string
+  thumbnailUrl: string
+  durationSec: number | null
+  embeddable: boolean
+  availabilityError?: {
+    code: 'QUOTA_EXCEEDED' | 'UNAVAILABLE' | 'EMBED_DISABLED' | 'AGE_RESTRICTED' | 'REGION_BLOCKED'
+    message: string
+  }
+}
+
 export interface LyricLine {
   text: string
   start: number
@@ -35,17 +71,32 @@ export interface WordRecord {
   text: string
   start: number
   end: number
+  confidence?: number
+}
+
+/** Canonical word timing object exposed by alignment, discovery, and timing editors. */
+export interface WordTimingEntry {
+  id: number
+  text: string
+  startTime: number
+  endTime: number
+  lineId: number
+  confidence: number
 }
 
 export interface Song {
   id: string
   title: string
   artist: string
-  origin: 'demo' | 'lrc' | 'youtube' | 'none'
+  origin: 'demo' | 'audio' | 'youtube' | 'lrc' | 'none'
   timing: TimingQuality
+  timingMethod?: TimingMethod
+  alignmentStatus?: AlignmentStatus
+  discoveryState?: DiscoveryState
   timestampType?: 'word' | 'line'
   failedWordCount?: number
   durationSec: number | null
+  youtubeVideo?: YouTubeVideoMetadata
   lines: LyricLine[]
   words: WordRecord[]
   /** Present only when the lyric source annotates song sections. */

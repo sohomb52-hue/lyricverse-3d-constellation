@@ -139,6 +139,7 @@ export function normalizeLyrics(input: {
   let offsetSec = 0
   const parsedEnhancedWords: LyricWord[] = []
   const parsedLines: { startTime: number; text: string }[] = []
+  const emptyMarkers: number[] = []
   let hasEnhancedWordTags = false
 
   const rawLines = source.split(/\r?\n/)
@@ -184,26 +185,37 @@ export function normalizeLyrics(input: {
       lineCounter++
       const lineWords: { text: string; startTime: number }[] = []
       let closingEndTime: number | null = null
+      let mergeWithPrev = false
 
       for (let m = 0; m < lineMatches.length; m++) {
         const match = lineMatches[m]
         const startTime = applyOffset(parseStampParts(match[1], match[2], match[3]))
         const sliceStart = (match.index ?? 0) + match[0].length
         const sliceEnd = m + 1 < lineMatches.length ? (lineMatches[m + 1].index ?? line.length) : line.length
-        const segment = line.slice(sliceStart, sliceEnd).replace(WORD_STAMP, '').trim()
-        if (!segment) {
+        const rawSegment = line.slice(sliceStart, sliceEnd).replace(WORD_STAMP, '')
+        const trimmed = rawSegment.trim()
+        if (!trimmed) {
           if (m === lineMatches.length - 1 && Number.isFinite(startTime)) {
             closingEndTime = startTime
           }
+          mergeWithPrev = false
           continue
         }
-        for (const token of segment.split(/\s+/).filter(Boolean)) {
+        const startsWithSpace = /^\s/.test(rawSegment)
+        const endsWithSpace = /\s$/.test(rawSegment)
+        const tokens = trimmed.split(/\s+/).filter(Boolean)
+        for (let t = 0; t < tokens.length; t++) {
           if (!Number.isFinite(startTime) || startTime < 0) {
             failedWordCount++
             continue
           }
-          lineWords.push({ text: token, startTime })
+          if (t === 0 && mergeWithPrev && !startsWithSpace && lineWords.length > 0) {
+            lineWords[lineWords.length - 1].text += tokens[t]
+          } else {
+            lineWords.push({ text: tokens[t], startTime })
+          }
         }
+        mergeWithPrev = !endsWithSpace
       }
 
       failedWordCount += pushTimedSegments(lineWords, closingEndTime, lineCounter, parsedEnhancedWords)
@@ -217,7 +229,16 @@ export function normalizeLyrics(input: {
     }
 
     const afterLineStamps = line.replace(LINE_STAMP, '').trim()
-    if (!afterLineStamps) continue
+    if (!afterLineStamps) {
+      // Preserve empty timestamp markers (e.g. [01:24.00]) so preceding lyrics end before instrumental breaks
+      for (const lm of lineMatches) {
+        const markerTs = applyOffset(parseStampParts(lm[1], lm[2], lm[3]))
+        if (Number.isFinite(markerTs) && markerTs >= 0) {
+          emptyMarkers.push(markerTs)
+        }
+      }
+      continue
+    }
 
     const wordMatches = [...afterLineStamps.matchAll(WORD_STAMP)]
     if (wordMatches.length > 0) {
@@ -225,13 +246,16 @@ export function normalizeLyrics(input: {
       lineCounter++
       const lineWords: { text: string; startTime: number }[] = []
       let closingEndTime: number | null = null
+      let mergeWithPrev = false
 
       // Preserve any opening word(s) between [mm:ss.xx] and the first <mm:ss.xx>
-      const leadingText = afterLineStamps.slice(0, wordMatches[0].index ?? 0).trim()
+      const leadingRaw = afterLineStamps.slice(0, wordMatches[0].index ?? 0)
+      const leadingText = leadingRaw.trim()
       if (leadingText) {
         for (const token of leadingText.split(/\s+/).filter(Boolean)) {
           lineWords.push({ text: token, startTime: lineStart })
         }
+        mergeWithPrev = !/\s$/.test(leadingRaw)
       }
 
       for (let w = 0; w < wordMatches.length; w++) {
@@ -239,21 +263,31 @@ export function normalizeLyrics(input: {
         const startTime = applyOffset(parseStampParts(match[1], match[2], match[3]))
         const sliceStart = (match.index ?? 0) + match[0].length
         const sliceEnd = w + 1 < wordMatches.length ? (wordMatches[w + 1].index ?? afterLineStamps.length) : afterLineStamps.length
-        const segment = afterLineStamps.slice(sliceStart, sliceEnd).trim()
-        if (!segment) {
+        const rawSegment = afterLineStamps.slice(sliceStart, sliceEnd)
+        const trimmed = rawSegment.trim()
+        if (!trimmed) {
           if (w === wordMatches.length - 1 && Number.isFinite(startTime)) {
             closingEndTime = startTime
           }
+          mergeWithPrev = false
           continue
         }
 
-        for (const token of segment.split(/\s+/).filter(Boolean)) {
+        const startsWithSpace = /^\s/.test(rawSegment)
+        const endsWithSpace = /\s$/.test(rawSegment)
+        const tokens = trimmed.split(/\s+/).filter(Boolean)
+        for (let t = 0; t < tokens.length; t++) {
           if (!Number.isFinite(startTime) || startTime < 0) {
             failedWordCount++
             continue
           }
-          lineWords.push({ text: token, startTime })
+          if (t === 0 && mergeWithPrev && !startsWithSpace && lineWords.length > 0) {
+            lineWords[lineWords.length - 1].text += tokens[t]
+          } else {
+            lineWords.push({ text: tokens[t], startTime })
+          }
         }
+        mergeWithPrev = !endsWithSpace
       }
 
       failedWordCount += pushTimedSegments(lineWords, closingEndTime, lineCounter, parsedEnhancedWords)
@@ -302,11 +336,21 @@ export function normalizeLyrics(input: {
   }
 
   parsedLines.sort((a, b) => a.startTime - b.startTime)
+  emptyMarkers.sort((a, b) => a - b)
+
   const lineWords: LyricWord[] = []
   for (let i = 0; i < parsedLines.length; i++) {
     const curr = parsedLines[i]
     const next = parsedLines[i + 1]
-    const endTime = next ? Math.max(next.startTime, curr.startTime + 0.25) : curr.startTime + DEFAULT_LINE_TAIL
+    const nextLineStart = next ? next.startTime : Infinity
+    const markerBound = emptyMarkers.find((m) => m > curr.startTime + 0.15 && m < nextLineStart)
+    const rawEnd =
+      markerBound !== undefined
+        ? markerBound
+        : next
+          ? Math.max(next.startTime, curr.startTime + 0.25)
+          : curr.startTime + DEFAULT_LINE_TAIL
+    const endTime = Math.max(rawEnd, curr.startTime + 0.25)
     const checked = validateSingleWord(
       {
         id: `line-${i + 1}`,

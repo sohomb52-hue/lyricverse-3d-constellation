@@ -19,14 +19,34 @@ export class CosmicEventTracker {
   constructor(private readonly song: Song) {}
 
   poll(time: number): CosmicEvent[] {
-    const previous = this.previous
-    this.previous = time
     this.pending.length = 0
+    const previous = this.previous
 
-    if (previous === null || time < previous || time - previous > MAX_STEP_SECONDS) {
+    // First poll: if playback starts near 0s, catch words scheduled at t=0.00 cleanly
+    if (previous === null) {
+      this.previous = time
+      if (time >= 0 && time <= 0.35) {
+        return this.collectRange(-0.001, time)
+      }
       return this.pending
     }
 
+    // Ignore micro backward jitter (< 0.25s) while holding high-water mark so events are neither duplicated nor skipped
+    if (time < previous && previous - time < 0.25) {
+      return this.pending
+    }
+
+    this.previous = time
+
+    // True backward seek or large forward jump resets without firing stale backlog
+    if (time < previous || time - previous > MAX_STEP_SECONDS) {
+      return this.pending
+    }
+
+    return this.collectRange(previous, time)
+  }
+
+  private collectRange(previous: number, time: number): CosmicEvent[] {
     for (const word of this.song.words) {
       if (crossed(word.start, previous, time)) {
         this.pending.push({ kind: 'word-start', index: word.index, lineIndex: word.lineIndex })

@@ -231,15 +231,14 @@ export function VoidIntro() {
           ref={sideRef}
           className="order-5 px-[clamp(20px,3.4vw,52px)] pt-4 pb-8 min-[901px]:pointer-events-auto min-[901px]:col-2 min-[901px]:max-w-[420px] min-[901px]:justify-self-end min-[901px]:px-0 min-[901px]:pt-0 min-[901px]:pb-0"
         >
-          <p className="text-xs font-medium tracking-wide text-stellar-white/55">
-            {'Real-time 3D constellation engine · Word-level sync'}
-          </p>
-
-          <p className="mt-2.5 text-[clamp(14.5px,1.05vw,15.5px)] leading-[1.55] text-stellar-white/75">
-            {
-              'Synchronised words ignite along chronological star paths. Play built-in demos, import YouTube audio, or align your own music library.'
-            }
-          </p>
+          <figure className="m-0">
+            <blockquote className="m-0 font-serif text-[clamp(17px,1.35vw,21px)] leading-[1.42] italic text-stellar-white/88">
+              {'“Music gives a soul to the universe, wings to the mind, flight to the imagination, and life to everything.”'}
+            </blockquote>
+            <figcaption className="mt-2 font-sans text-[11px] font-medium tracking-[0.2em] uppercase text-stellar-white/55">
+              {'— Plato'}
+            </figcaption>
+          </figure>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
