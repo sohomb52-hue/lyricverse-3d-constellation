@@ -139,11 +139,11 @@ export const MODE_DESCRIPTIONS: Record<ConstellationMode, string> = {
   sequential: 'Compact cluster expanding into a galaxy',
 }
 
-/** Camera distance keeps each mode's constellation framed and readable. */
+/** Camera distance keeps the active 5-6 word cluster framed and readable. */
 export const MODE_CAMERA_DISTANCE: Record<ConstellationMode, number> = {
-  organic: 17,
-  galaxy: 21,
-  wave: 18,
-  sequential: 19,
+  organic: 13,
+  galaxy: 14.5,
+  wave: 13.5,
+  sequential: 14,
 }
 

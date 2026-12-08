@@ -6,6 +6,7 @@ import gsap from 'gsap'
 import * as THREE from 'three'
 import { MODE_CAMERA_DISTANCE } from '@/lib/lyricverse/constellation/palettes'
 import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
+import { computeWindowFade, latestStartedWordIndexAt } from '@/src/engines/lyrics/WordStarEngine'
 import { Aurora, FloatingObjects, LightWaves, Nebula, ShootingStars, Starfield } from './CosmicEnvironment'
 import { ConstellationRenderer } from './constellation-renderer'
 import { cameraMomentAt } from './CameraChoreography'
@@ -78,25 +79,19 @@ function CameraRig({ settings, gesture }: { settings: CosmosSettings; gesture: G
     zoom.current = THREE.MathUtils.damp(zoom.current, gesture.zoomTarget, 2.2, dt)
 
     if (model && model.wordCount > 0) {
-      if (moment.targetMode === 'first-word') {
+      const latestIdx = latestStartedWordIndexAt(song.words, time)
+      if (latestIdx < 0 || moment.targetMode === 'first-word') {
         const p = model.displaced
         focusTarget.current.set(p[0], p[1], p[2])
-      } else if (moment.targetMode === 'full-constellation') {
-        averagePosition(model, 0, model.wordCount - 1, focusTarget.current)
-      } else if (moment.followLine && moment.lineIndex >= 0) {
-        const range = model.lineRanges[moment.lineIndex]
-        if (range && range.to >= 0) {
-          averagePosition(model, range.from, range.to, focusTarget.current)
-          if (moment.wordIndex >= 0 && moment.wordIndex < model.wordCount) {
-            const wo = moment.wordIndex * 3
-            wordPos.current.set(model.displaced[wo], model.displaced[wo + 1], model.displaced[wo + 2])
-            focusTarget.current.lerp(wordPos.current, 0.45)
-          }
-        } else {
-          focusTarget.current.copy(FOCUS_FALLBACK)
-        }
       } else {
-        focusTarget.current.copy(FOCUS_FALLBACK)
+        const { minVisibleIndex } = computeWindowFade(song.words, latestIdx, time)
+        averagePosition(model, minVisibleIndex, latestIdx, focusTarget.current)
+        const targetWordIdx = moment.wordIndex >= 0 ? moment.wordIndex : latestIdx
+        if (targetWordIdx >= 0 && targetWordIdx < model.wordCount) {
+          const wo = targetWordIdx * 3
+          wordPos.current.set(model.displaced[wo], model.displaced[wo + 1], model.displaced[wo + 2])
+          focusTarget.current.lerp(wordPos.current, 0.35)
+        }
       }
     } else {
       focusTarget.current.copy(FOCUS_FALLBACK)

@@ -7,12 +7,12 @@ export const STATE_GLOW = 1
 export const STATE_HALO = 2
 export const STATE_SETTLED = 3
 
-const APPEAR_SECONDS = 0.2
+export const VISIBLE_WORD_WINDOW = 5 // 5 clear words + 1 smoothly fading word = 5-6 words visible on screen
+
+const APPEAR_SECONDS = 0.22
 const HALO_ATTACK = 0.08
 const HALO_RELEASE = 0.42
-const SETTLE_SECONDS = 5.0
-const SETTLE_LABEL = 0.62
-const SETTLE_GLOW = 0.42
+const TRAILING_FADE_SECONDS = 0.55
 
 export interface WordStar {
   id: number
@@ -33,12 +33,87 @@ export function smoothstep(edge0: number, edge1: number, value: number): number 
   return t * t * (3 - 2 * t)
 }
 
+export function latestStartedWordIndexAt(words: readonly WordRecord[], time: number): number {
+  let latest = -1
+  for (let i = 0; i < words.length; i++) {
+    if (time >= words[i].start) latest = i
+    else break
+  }
+  return latest
+}
+
 /**
- * Deterministic light/size sampler for a single word at `time`.
- * Starts as a tiny point of light (`appear` rising smoothly), expands into a bright
- * starburst (`halo` + peak `glow`), then settles into a permanently visible constellation star.
+ * Computes window visibility factor (0..1) keeping 5-6 consecutive words on screen
+ * while smoothly fading out words older than the trailing edge.
+ */
+export function computeWindowFade(words: readonly WordRecord[], latestIdx: number, time: number): {
+  minVisibleIndex: number
+  trailingFade: number
+} {
+  if (latestIdx < 0 || words.length === 0) {
+    return { minVisibleIndex: 0, trailingFade: 0 }
+  }
+  const minVisibleIndex = Math.max(0, latestIdx - VISIBLE_WORD_WINDOW)
+  if (latestIdx <= VISIBLE_WORD_WINDOW) {
+    return { minVisibleIndex: 0, trailingFade: 1 }
+  }
+  const latestStart = words[latestIdx]?.start ?? time
+  const age = Math.max(0, time - latestStart)
+  const trailingFade = 1 - smoothstep(0, TRAILING_FADE_SECONDS, age)
+  return { minVisibleIndex, trailingFade }
+}
+
+/**
+ * Deterministic light/size sampler for a single word within the active 5-6 word window.
  * Guarantees exact star, glow, and label restoration on forward/backward seek.
  */
+export function sampleWordWindowState(
+  words: readonly WordRecord[],
+  index: number,
+  latestIdx: number,
+  time: number,
+  out: Float32Array,
+  offset: number,
+) {
+  const word = words[index]
+  if (!word || latestIdx < 0 || index > latestIdx) {
+    out[offset + STATE_LABEL] = 0
+    out[offset + STATE_GLOW] = 0
+    out[offset + STATE_HALO] = 0
+    out[offset + STATE_SETTLED] = 0
+    return
+  }
+
+  const { minVisibleIndex, trailingFade } = computeWindowFade(words, latestIdx, time)
+  if (index < minVisibleIndex) {
+    out[offset + STATE_LABEL] = 0
+    out[offset + STATE_GLOW] = 0
+    out[offset + STATE_HALO] = 0
+    out[offset + STATE_SETTLED] = 1
+    return
+  }
+
+  const windowAlpha = index === minVisibleIndex && latestIdx > VISIBLE_WORD_WINDOW ? trailingFade : 1
+  const { start, end } = word
+  const appear = smoothstep(start, start + APPEAR_SECONDS, time)
+  const halo =
+    appear *
+    smoothstep(start - 0.02, start + HALO_ATTACK, time) *
+    (1 - smoothstep(end, end + HALO_RELEASE, time))
+
+  const distanceBehind = latestIdx - index
+  const recencyWeight = distanceBehind === 0 ? 1 : Math.max(0.62, 1 - distanceBehind * 0.08)
+
+  const label = appear * windowAlpha * recencyWeight
+  const glow = appear * windowAlpha * (recencyWeight * 0.78 + halo * 1.25)
+
+  out[offset + STATE_LABEL] = label
+  out[offset + STATE_GLOW] = glow
+  out[offset + STATE_HALO] = halo * windowAlpha
+  out[offset + STATE_SETTLED] = smoothstep(end, end + 1.0, time)
+}
+
+/** Single-word compatibility sampler without song-wide window context. */
 export function sampleWordState(word: WordRecord, time: number, out: Float32Array, offset: number) {
   const { start, end } = word
   const appear = smoothstep(start, start + APPEAR_SECONDS, time)
@@ -46,9 +121,9 @@ export function sampleWordState(word: WordRecord, time: number, out: Float32Arra
     appear *
     smoothstep(start - 0.02, start + HALO_ATTACK, time) *
     (1 - smoothstep(end, end + HALO_RELEASE, time))
-  const settle = smoothstep(end, end + SETTLE_SECONDS, time)
-  const label = appear * (1 - settle * (1 - SETTLE_LABEL))
-  const glow = appear * (1 - settle * (1 - SETTLE_GLOW) + halo * 1.15)
+  const settle = smoothstep(end, end + 5.0, time)
+  const label = appear * (1 - settle * 0.38)
+  const glow = appear * (1 - settle * 0.58 + halo * 1.15)
 
   out[offset + STATE_LABEL] = label
   out[offset + STATE_GLOW] = glow
@@ -131,14 +206,18 @@ export class WordStarEngine {
     activeWords: LyricWord[]
     visibleStars: WordStar[]
     renderedStarCount: number
+    minVisibleIndex: number
+    latestWordIndex: number
   } {
     const activeWords: LyricWord[] = []
     const visibleStars: WordStar[] = []
+    const latestWordIndex = latestStartedWordIndexAt(song.words, time)
+    const { minVisibleIndex } = computeWindowFade(song.words, latestWordIndex, time)
     let renderedStarCount = 0
 
     for (let i = 0; i < song.words.length; i++) {
       const record = song.words[i]
-      sampleWordState(record, time, this.scratch, 0)
+      sampleWordWindowState(song.words, i, latestWordIndex, time, this.scratch, 0)
       const label = this.scratch[STATE_LABEL]
       const glow = this.scratch[STATE_GLOW]
       const halo = this.scratch[STATE_HALO]
@@ -150,7 +229,7 @@ export class WordStarEngine {
         star.appearance = appearance
         star.glowIntensity = glow
         star.starSize = starSize
-        if (time >= star.startTime) {
+        if (time >= star.startTime && label > 0.01) {
           visibleStars.push(star)
         }
       }
@@ -165,11 +244,11 @@ export class WordStarEngine {
         }
       }
 
-      if (time >= record.start) {
+      if (time >= record.start && label > 0.01) {
         renderedStarCount++
       }
     }
 
-    return { activeWords, visibleStars, renderedStarCount }
+    return { activeWords, visibleStars, renderedStarCount, minVisibleIndex, latestWordIndex }
   }
 }

@@ -1,7 +1,7 @@
-export const ATLAS_CELL_HEIGHT = 96
+export const ATLAS_CELL_HEIGHT = 112
 const ATLAS_WIDTH = 2048
-const FONT_PX = 62
-const CELL_PADDING = 16
+const FONT_PX = 72
+const CELL_PADDING = 22
 
 export interface AtlasCell {
   u0: number
@@ -18,15 +18,14 @@ export interface WordAtlas {
 }
 
 /**
- * Packs every distinct lyric word into one canvas so all labels render as
- * instanced quads with a single texture binding. Glyphs are white; the shader
- * tints them per word and time-of-light.
+ * Packs every distinct lyric word into a high-resolution crisp canvas atlas
+ * with subtle dark contrast haloing so word labels stay razor-sharp in 3D space.
  */
 export function buildWordAtlas(words: string[], fontFamily: string): WordAtlas {
   const unique = [...new Set(words)]
   const measure = document.createElement('canvas').getContext('2d')
   if (!measure) throw new Error('Canvas 2D is unavailable for word labels.')
-  measure.font = `500 ${FONT_PX}px ${fontFamily}`
+  measure.font = `600 ${FONT_PX}px ${fontFamily}`
 
   const placements = unique.map((text) => ({
     text,
@@ -53,11 +52,11 @@ export function buildWordAtlas(words: string[], fontFamily: string): WordAtlas {
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Canvas 2D is unavailable for word labels.')
 
-  context.font = `500 ${FONT_PX}px ${fontFamily}`
+  context.font = `600 ${FONT_PX}px ${fontFamily}`
   context.textBaseline = 'middle'
   context.fillStyle = '#ffffff'
-  context.shadowColor = 'rgba(255, 255, 255, 0.6)'
-  context.shadowBlur = 12
+  context.shadowColor = 'rgba(4, 10, 31, 0.85)'
+  context.shadowBlur = 8
 
   const cells = new Map<string, AtlasCell>()
   const { width: atlasWidth, height: atlasHeight } = canvas

@@ -109,14 +109,15 @@ export const LABEL_VERTEX = /* glsl */ `
     vAtlasUv = mix(aCell.xy, aCell.zw, uv);
     vColor = aColor;
     vHalo = aState.z;
-    float activeLift = mix(0.78, 1.0, clamp(aState.z, 0.0, 1.0));
+    float activeLift = mix(0.84, 1.0, clamp(aState.z, 0.0, 1.0));
     vAlpha = aState.x * uLabels * activeLift;
     vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    center.y -= 0.24 + aState.z * 0.1;
-    center.xy += position.xy * aSize * (0.96 + aState.z * 0.24);
+    center.y -= 0.52 + aState.z * 0.14;
+    center.xy += position.xy * aSize * (1.0 + aState.z * 0.22);
     gl_Position = projectionMatrix * center;
   }
 `
+
 
 export const LABEL_FRAGMENT = /* glsl */ `
   uniform sampler2D uAtlas;
@@ -129,7 +130,7 @@ export const LABEL_FRAGMENT = /* glsl */ `
     vec4 glyph = texture2D(uAtlas, vAtlasUv);
     float alpha = glyph.a * vAlpha;
     if (alpha < 0.01) discard;
-    vec3 tint = mix(vColor, vec3(1.0), 0.58 + vHalo * 0.42);
+    vec3 tint = mix(vColor, vec3(1.0), 0.78 + vHalo * 0.22);
     gl_FragColor = vec4(tint, alpha);
   }
 `
@@ -142,8 +143,11 @@ export const LABEL_FRAGMENT = /* glsl */ `
 export const LINE_VERTEX = /* glsl */ `
   attribute float aStart;
   attribute float aAlong;
+  attribute float aFromIndex;
   uniform float uTime;
   uniform float uOpacity;
+  uniform float uMinIndex;
+  uniform float uTrailingFade;
   varying float vAlpha;
   varying float vAlong;
   varying float vReveal;
@@ -154,14 +158,17 @@ export const LINE_VERTEX = /* glsl */ `
     vAlong = aAlong;
     vReveal = clamp(age / 0.48, 0.0, 1.0);
     float appear = smoothstep(0.0, 0.12, age);
-    float settle = smoothstep(0.0, 7.5, age);
-    float base = mix(0.72, 0.36, settle);
+    float settle = smoothstep(0.0, 6.0, age);
+    float base = mix(0.82, 0.48, settle);
     float travel = clamp(age / 0.95, 0.0, 1.0);
     float pulse = exp(-pow((aAlong - travel) * 9.5, 2.0))
       * (1.0 - smoothstep(0.95, 1.5, age))
       * step(0.0, age);
+    float windowFade = aFromIndex < uMinIndex - 0.5
+      ? 0.0
+      : (aFromIndex < uMinIndex + 0.5 ? uTrailingFade : 1.0);
     vPulse = pulse;
-    vAlpha = uOpacity * appear * (base + pulse * 0.95);
+    vAlpha = uOpacity * appear * windowFade * (base + pulse * 0.95);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `

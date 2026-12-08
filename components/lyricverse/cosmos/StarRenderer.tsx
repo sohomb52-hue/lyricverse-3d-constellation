@@ -6,7 +6,13 @@ import * as THREE from 'three'
 import { createRng } from '@/lib/lyricverse/rng'
 import { setFocusedWord } from '@/lib/lyricverse/state'
 import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
-import { sampleWordState, STATE_GLOW, STATE_HALO, WORD_STATE_STRIDE } from '@/src/engines/lyrics/WordStarEngine'
+import {
+  latestStartedWordIndexAt,
+  sampleWordWindowState,
+  STATE_GLOW,
+  STATE_HALO,
+  WORD_STATE_STRIDE,
+} from '@/src/engines/lyrics/WordStarEngine'
 import type { ConstellationModel } from './constellation-buffers'
 import { SupernovaSystem } from './fx/supernova'
 import {
@@ -19,7 +25,7 @@ import {
 } from './shaders'
 import type { CosmosSettings, GestureState } from './types'
 
-const STAR_BASE_SIZE = 0.66
+const STAR_BASE_SIZE = 0.72
 const STAR_HIT_SCALE = 0.72
 const MORPH_RATE = 2.6
 const FOCUS_HIGHLIGHT_SECONDS = 3
@@ -244,10 +250,11 @@ export function StarRenderer({ model, settings, gesture }: StarRendererProps) {
 
     const focusIndex = focused?.index ?? -1
     const focusBoost = focused ? Math.max(0, 1 - (time - focused.pickedAt) / FOCUS_HIGHLIGHT_SECONDS) : 0
+    const latestIdx = latestStartedWordIndexAt(song.words, time)
 
     for (let i = 0; i < count; i++) {
       const s = i * WORD_STATE_STRIDE
-      sampleWordState(song.words[i], time, states, s)
+      sampleWordWindowState(song.words, i, latestIdx, time, states, s)
 
       if (i === focusIndex && focusBoost > 0) {
         states[s + STATE_GLOW] = Math.min(1, states[s + STATE_GLOW] + focusBoost * 0.85)
@@ -335,6 +342,9 @@ function buildStarObjects(
   labelGeometry.setAttribute('aState', labelState)
   labelGeometry.setAttribute('aColor', labelColor)
   const atlasTexture = new THREE.CanvasTexture(model.atlas.canvas)
+  atlasTexture.generateMipmaps = false
+  atlasTexture.minFilter = THREE.LinearFilter
+  atlasTexture.magFilter = THREE.LinearFilter
   const labelMaterial = new THREE.ShaderMaterial({
     uniforms: { uAtlas: { value: atlasTexture }, uLabels: { value: 1 } },
     vertexShader: LABEL_VERTEX,

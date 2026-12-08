@@ -8,7 +8,7 @@ import { sectionAt } from '@/lib/lyricverse/song'
 import type { ConstellationMode, Song } from '@/lib/lyricverse/types'
 
 export const LABEL_FONT_FAMILY = '"Manrope", sans-serif'
-const LABEL_HEIGHT = 0.34
+const LABEL_HEIGHT = 0.58
 const RIPPLE_CAPACITY = 14
 
 export interface EdgeBuffers {
@@ -109,6 +109,7 @@ function createEdgeBuffers(song: Song, rawPairs: Uint32Array): EdgeBuffers {
   const positions = new Float32Array(count * 6)
   const starts = new Float32Array(count * 2)
   const along = new Float32Array(count * 2)
+  const fromIndices = new Float32Array(count * 2)
 
   for (let e = 0; e < count; e++) {
     const a = rawPairs[e * 2]
@@ -118,6 +119,7 @@ function createEdgeBuffers(song: Song, rawPairs: Uint32Array): EdgeBuffers {
     pairs[e * 2] = lower
     pairs[e * 2 + 1] = higher
     starts[e * 2] = starts[e * 2 + 1] = song.words[higher]?.start ?? 0
+    fromIndices[e * 2] = fromIndices[e * 2 + 1] = lower
     along[e * 2] = 0
     along[e * 2 + 1] = 1
   }
@@ -128,6 +130,7 @@ function createEdgeBuffers(song: Song, rawPairs: Uint32Array): EdgeBuffers {
   geometry.setAttribute('position', positionAttribute)
   geometry.setAttribute('aStart', new THREE.BufferAttribute(starts, 1))
   geometry.setAttribute('aAlong', new THREE.BufferAttribute(along, 1))
+  geometry.setAttribute('aFromIndex', new THREE.BufferAttribute(fromIndices, 1))
 
   return { geometry, positions, pairs, count }
 }

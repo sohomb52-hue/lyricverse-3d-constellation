@@ -115,17 +115,19 @@ export class LyricEngine {
       }
     }
 
-    const { activeWords, visibleStars, renderedStarCount } = this.wordStarEngine.evaluateAt(this.song, time)
-    const wordRecords = this.song.words
+    const { activeWords, visibleStars, renderedStarCount, minVisibleIndex, latestWordIndex } =
+      this.wordStarEngine.evaluateAt(this.song, time)
     const pairs = this.layout.edges[this.mode]
     const totalEdges = pairs.length / 2
     let connectionCount = 0
     for (let e = 0; e < totalEdges; e++) {
       const a = pairs[e * 2]
       const b = pairs[e * 2 + 1]
+      const lower = Math.min(a, b)
       const higher = Math.max(a, b)
-      const start = wordRecords[higher]?.start ?? Infinity
-      if (time >= start) connectionCount++
+      if (lower >= minVisibleIndex && higher <= latestWordIndex) {
+        connectionCount++
+      }
     }
 
     return {
