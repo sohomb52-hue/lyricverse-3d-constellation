@@ -62,8 +62,7 @@ export class WordStarEngine {
   private scratch = new Float32Array(WORD_STATE_STRIDE)
 
   setSong(song: Song, positions: Float32Array) {
-    const isWordLevel = song.words.length > 0 && song.timestampType !== 'line'
-    if (!isWordLevel) {
+    if (song.words.length === 0) {
       this.stars = []
       this.lyricWords = []
       return

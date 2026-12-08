@@ -191,7 +191,7 @@ export async function connectLocalAudio(
         failedWordCount: acquisition.failedWordCount,
         candidates: acquisition.candidates,
       })
-      await updateUi({ phase: 'experience', sheetOpen: acquisition.status === 'LINE_TIMING_ONLY' })
+      await updateUi({ phase: 'experience', sheetOpen: false })
     } else {
       const finalStatus =
         acquisition.candidates.length > 1
@@ -346,7 +346,7 @@ export async function connectYoutube(
         failedWordCount: acquisition.failedWordCount,
         candidates: acquisition.candidates,
       })
-      await updateUi({ phase: 'experience', sheetOpen: acquisition.status === 'LINE_TIMING_ONLY' })
+      await updateUi({ phase: 'experience', sheetOpen: false })
     } else {
       const status = acquisition.candidates.length > 1 ? acquisition.status : 'NO_LYRICS'
       lyricSynchronizer.setAcquisitionState({
@@ -493,13 +493,15 @@ export async function transcribeAndApplyAudio(input: {
 }
 
 async function applyAcquiredSong(song: Song, result: LyricAcquisitionResult) {
-  if (!source) {
-    const baseDemo = DEMO_SONGS[activeDemoIndex]
+  const baseDemo = DEMO_SONGS[activeDemoIndex]
+  const targetDuration = Math.max(song.durationSec ?? 0, baseDemo.durationSec ?? 98)
+
+  if (!source || source.kind === 'demo') {
     const nextSource = createDemoSource(
       { ...baseDemo, title: song.title || baseDemo.title },
-      song.durationSec ?? baseDemo.durationSec ?? 98,
+      targetDuration,
     )
-    await attach(nextSource, song, {
+    await attach(nextSource, { ...song, durationSec: targetDuration }, {
       acquisitionStatus: result.status,
       acquisitionMessage: result.message,
       providerName: result.provider,
@@ -519,15 +521,16 @@ async function applyAcquiredSong(song: Song, result: LyricAcquisitionResult) {
     failedWordCount: result.failedWordCount,
     candidates: result.candidates,
   })
-  if (result.status === 'WORD_TIMING_AVAILABLE') {
-    await updateUi({ phase: 'experience', sheetOpen: false })
+  await updateUi({ phase: 'experience', sheetOpen: false })
+  if (!source.isPlaying()) {
+    await runPlayback(() => source!.play())
   }
 }
 
-export async function applyTimedLyricsOnly(lrc: string, title?: string): Promise<string | null> {
+export async function applyTimedLyricsOnly(lrc: string, title?: string, artist?: string): Promise<string | null> {
   let song: Song
   try {
-    song = parseLrc(lrc, { title })
+    song = parseLrc(lrc, { title, artist })
   } catch (error) {
     return error instanceof LrcParseError ? error.message : 'These lyrics could not be read.'
   }
@@ -536,25 +539,35 @@ export async function applyTimedLyricsOnly(lrc: string, title?: string): Promise
   const meta = {
     acquisitionStatus: status,
     acquisitionMessage: statusMessageFor(status),
-    providerName: song.timestampType === 'word' ? 'enhanced-lrc' : 'lrc',
+    providerName: song.timestampType === 'word' ? 'enhanced-lrc' : 'lrc-paced',
     failedWordCount: song.failedWordCount ?? 0,
   } as const
 
-  if (!source) {
-    const baseDemo = DEMO_SONGS[activeDemoIndex]
+  const baseDemo = DEMO_SONGS[activeDemoIndex]
+  const targetDuration = Math.max(song.durationSec ?? 0, baseDemo.durationSec ?? 98)
+
+  if (!source || source.kind === 'demo') {
     const nextSource = createDemoSource(
       { ...baseDemo, title: song.title || baseDemo.title },
-      baseDemo.durationSec ?? 98,
+      targetDuration,
     )
-    await attach(nextSource, { ...song, durationSec: baseDemo.durationSec ?? 98 }, meta)
+    await attach(nextSource, { ...song, durationSec: targetDuration }, meta)
     await updateUi({ phase: 'experience', sheetOpen: false })
     await runPlayback(() => nextSource.play())
     return null
   }
 
-  await setSong(song)
-  lyricSynchronizer.attach(source, song, meta)
+  const syncedSong: Song = {
+    ...song,
+    title: source.title || song.title,
+    durationSec: source.duration() ?? song.durationSec,
+  }
+  await setSong(syncedSong)
+  lyricSynchronizer.attach(source, syncedSong, meta)
   await updateUi({ phase: 'experience', sheetOpen: false })
+  if (!source.isPlaying()) {
+    await runPlayback(() => source!.play())
+  }
   return null
 }
 

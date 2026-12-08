@@ -71,6 +71,7 @@ function MediaSheetPanel() {
   const titleId = useId()
   const artistId = useId()
   const lrcId = useId()
+  const lrcFileId = useId()
   const authCheckId = useId()
   const saveId = useId()
 
@@ -223,7 +224,7 @@ function MediaSheetPanel() {
         setStatusNote(outcome.acquisition.message)
       }
     } else {
-      const message = await applyTimedLyricsOnly(lrc, title.trim() || undefined)
+      const message = await applyTimedLyricsOnly(lrc, title.trim() || undefined, artist.trim() || undefined)
       setPending(false)
       if (message) {
         setError(message)
@@ -522,15 +523,40 @@ function MediaSheetPanel() {
               </div>
             )}
 
-            <label htmlFor={lrcId} className="text-sm text-stellar-white/80">
-              {'Timed lyrics (Enhanced word LRC or line LRC)'}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={lrcId} className="text-sm text-stellar-white/80">
+                {'Timed lyrics (Enhanced word LRC or standard .lrc)'}
+              </label>
+              <label
+                htmlFor={lrcFileId}
+                className="cursor-pointer rounded-lg border border-star-glow/25 px-2.5 py-1 text-xs font-medium text-star-glow transition hover:border-star-glow hover:bg-star-glow/10"
+              >
+                {'Upload .lrc'}
+                <input
+                  id={lrcFileId}
+                  type="file"
+                  accept=".lrc,.txt,text/plain"
+                  className="sr-only"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    const content = await file.text()
+                    setLrc(content)
+                    setError(null)
+                    if (!title.trim()) {
+                      setTitle(file.name.replace(/\.[^.]+$/, ''))
+                    }
+                    event.target.value = ''
+                  }}
+                />
+              </label>
+            </div>
             <textarea
               id={lrcId}
               rows={5}
               value={lrc}
               onChange={(event) => setLrc(event.target.value)}
-              placeholder={'[00:04.20] <00:04.20> Somewhere <00:04.90> beyond <00:05.50> the <00:05.80> stars'}
+              placeholder={'[00:04.20] Somewhere over the rainbow\nor\n[00:04.20] <00:04.20> Somewhere <00:04.90> over <00:05.50> the <00:05.80> rainbow'}
               className={`${FIELD} font-mono text-xs`}
             />
 

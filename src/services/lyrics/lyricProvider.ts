@@ -31,7 +31,7 @@ export const LYRIC_STATUS_MESSAGES: Record<LyricAcquisitionStatus, string> = {
   IDLE: '',
   LOADING: 'Finding the words behind the music...',
   WORD_TIMING_AVAILABLE: 'Constellation synchronised.',
-  LINE_TIMING_ONLY: 'Lyric lines available. Word-level timing unavailable.',
+  LINE_TIMING_ONLY: 'Line-timed LRC paced word-by-word across the constellation.',
   NO_LYRICS: 'No synchronised lyrics found for this track.',
   TRANSCRIPTION_REQUIRED: 'Audio alignment is required for this track.',
   UNSUPPORTED_SOURCE: 'This music source does not allow synchronised lyric analysis.',
@@ -124,15 +124,28 @@ export function toEngineSong(
         })
       }
     } else {
-      // Line-level only: store one entry per line with its exact line start/end.
-      // Never synthesize fake per-word timestamps from line boundaries.
-      words.push({
-        index: words.length,
-        lineIndex,
-        text: lineText,
-        start: lineStart,
-        end: lineEnd,
-      })
+      // Standard line-level LRC: pace each token sequentially across the active line span
+      // while preserving `timestampType: 'line'` and `timing: 'estimated'` for telemetry honesty.
+      const tokens = lineText.split(/\s+/).filter(Boolean)
+      const availableSpan = Math.max(lineEnd - lineStart, 0.35)
+      const vocalSpan = Math.min(availableSpan, Math.max(2.2, tokens.length * 0.78))
+      const weights = tokens.map((token) => Math.max(token.length, 2))
+      const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1
+      let cursor = lineStart
+
+      for (let k = 0; k < tokens.length; k++) {
+        const portion = (vocalSpan * weights[k]) / totalWeight
+        const start = Math.round(cursor * 1000) / 1000
+        cursor += portion
+        const end = Math.round(Math.max(cursor, start + 0.08) * 1000) / 1000
+        words.push({
+          index: words.length,
+          lineIndex,
+          text: tokens[k],
+          start,
+          end,
+        })
+      }
     }
   })
 

@@ -1,8 +1,8 @@
 import type { LyricTrack, LyricWord } from './lyricProvider'
 
-const LINE_STAMP = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g
-const WORD_STAMP = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g
-const METADATA = /^\[(ti|ar|length):([^\]]*)\]$/i
+const LINE_STAMP = /\[(\d{1,3}):(\d{1,2})(?:[.,:](\d{1,3}))?\]/g
+const WORD_STAMP = /<(\d{1,3}):(\d{1,2})(?:[.,:](\d{1,3}))?>/g
+const METADATA = /^\[(ti|ar|al|length|offset):([^\]]*)\]$/i
 const DEFAULT_WORD_SPAN = 0.45
 const DEFAULT_LINE_TAIL = 3.5
 
@@ -26,10 +26,44 @@ function parseStampParts(minStr: string, secStr: string, fracStr?: string): numb
   return Math.round((minutes * 60 + seconds + fraction) * 1000) / 1000
 }
 
+function pushTimedSegments(
+  lineWords: { text: string; startTime: number }[],
+  closingEndTime: number | null,
+  lineId: number,
+  out: LyricWord[],
+): number {
+  let failed = 0
+  for (let idx = 0; idx < lineWords.length; idx++) {
+    const curr = lineWords[idx]
+    const next = lineWords[idx + 1]
+    const rawEnd = next
+      ? Math.max(next.startTime, curr.startTime + 0.08)
+      : closingEndTime !== null && closingEndTime > curr.startTime
+        ? closingEndTime
+        : curr.startTime + DEFAULT_WORD_SPAN
+    const checked = validateSingleWord(
+      {
+        id: `elrc-${out.length}`,
+        text: curr.text,
+        startTime: curr.startTime,
+        endTime: rawEnd,
+        lineId,
+      },
+      `elrc-${out.length}`,
+    )
+    if (!checked) {
+      failed++
+      continue
+    }
+    out.push(checked)
+  }
+  return failed
+}
+
 /**
- * Normalizes word-level or line-level raw synced lyrics (Enhanced LRC, standard LRC,
- * or structured JSON words) into a strictly validated LyricTrack.
- * Never promotes line-level timestamps to word-level.
+ * Normalizes word-level or line-level raw synced lyrics (Enhanced LRC `<mm:ss.xx>`,
+ * inline bracket word LRC `[mm:ss.xx]`, standard LRC, or structured JSON words)
+ * into a strictly validated LyricTrack.
  */
 export function normalizeLyrics(input: {
   trackId: string
@@ -102,6 +136,7 @@ export function normalizeLyrics(input: {
 
   let detectedTitle = title
   let detectedArtist = artist
+  let offsetSec = 0
   const parsedEnhancedWords: LyricWord[] = []
   const parsedLines: { startTime: number; text: string }[] = []
   let hasEnhancedWordTags = false
@@ -119,13 +154,63 @@ export function normalizeLyrics(input: {
       const val = meta[2].trim()
       if (key === 'ti' && val && detectedTitle === 'Untitled track') detectedTitle = val
       if (key === 'ar' && val && !detectedArtist) detectedArtist = val
+      if (key === 'offset') {
+        const ms = Number(val)
+        if (Number.isFinite(ms)) offsetSec = ms / 1000
+      }
       continue
     }
 
     const lineMatches = [...line.matchAll(LINE_STAMP)]
     if (lineMatches.length === 0) continue
 
-    const lineStart = parseStampParts(lineMatches[0][1], lineMatches[0][2], lineMatches[0][3])
+    const applyOffset = (t: number) => (Number.isFinite(t) ? Math.max(0, Math.round((t - offsetSec) * 1000) / 1000) : t)
+
+    // Detect inline bracket word timestamps: e.g. [00:12.00] word1 [00:12.50] word2
+    let hasInlineBracketWords = false
+    if (lineMatches.length > 1) {
+      for (let m = 0; m < lineMatches.length - 1; m++) {
+        const segStart = (lineMatches[m].index ?? 0) + lineMatches[m][0].length
+        const segEnd = lineMatches[m + 1].index ?? line.length
+        if (line.slice(segStart, segEnd).trim().length > 0) {
+          hasInlineBracketWords = true
+          break
+        }
+      }
+    }
+
+    if (hasInlineBracketWords) {
+      hasEnhancedWordTags = true
+      lineCounter++
+      const lineWords: { text: string; startTime: number }[] = []
+      let closingEndTime: number | null = null
+
+      for (let m = 0; m < lineMatches.length; m++) {
+        const match = lineMatches[m]
+        const startTime = applyOffset(parseStampParts(match[1], match[2], match[3]))
+        const sliceStart = (match.index ?? 0) + match[0].length
+        const sliceEnd = m + 1 < lineMatches.length ? (lineMatches[m + 1].index ?? line.length) : line.length
+        const segment = line.slice(sliceStart, sliceEnd).replace(WORD_STAMP, '').trim()
+        if (!segment) {
+          if (m === lineMatches.length - 1 && Number.isFinite(startTime)) {
+            closingEndTime = startTime
+          }
+          continue
+        }
+        for (const token of segment.split(/\s+/).filter(Boolean)) {
+          if (!Number.isFinite(startTime) || startTime < 0) {
+            failedWordCount++
+            continue
+          }
+          lineWords.push({ text: token, startTime })
+        }
+      }
+
+      failedWordCount += pushTimedSegments(lineWords, closingEndTime, lineCounter, parsedEnhancedWords)
+      continue
+    }
+
+    const lineStart = applyOffset(parseStampParts(lineMatches[0][1], lineMatches[0][2], lineMatches[0][3]))
     if (!Number.isFinite(lineStart) || lineStart < 0) {
       failedWordCount++
       continue
@@ -138,16 +223,29 @@ export function normalizeLyrics(input: {
     if (wordMatches.length > 0) {
       hasEnhancedWordTags = true
       lineCounter++
-      const currentLineId = lineCounter
       const lineWords: { text: string; startTime: number }[] = []
+      let closingEndTime: number | null = null
+
+      // Preserve any opening word(s) between [mm:ss.xx] and the first <mm:ss.xx>
+      const leadingText = afterLineStamps.slice(0, wordMatches[0].index ?? 0).trim()
+      if (leadingText) {
+        for (const token of leadingText.split(/\s+/).filter(Boolean)) {
+          lineWords.push({ text: token, startTime: lineStart })
+        }
+      }
 
       for (let w = 0; w < wordMatches.length; w++) {
         const match = wordMatches[w]
-        const startTime = parseStampParts(match[1], match[2], match[3])
+        const startTime = applyOffset(parseStampParts(match[1], match[2], match[3]))
         const sliceStart = (match.index ?? 0) + match[0].length
         const sliceEnd = w + 1 < wordMatches.length ? (wordMatches[w + 1].index ?? afterLineStamps.length) : afterLineStamps.length
         const segment = afterLineStamps.slice(sliceStart, sliceEnd).trim()
-        if (!segment) continue
+        if (!segment) {
+          if (w === wordMatches.length - 1 && Number.isFinite(startTime)) {
+            closingEndTime = startTime
+          }
+          continue
+        }
 
         for (const token of segment.split(/\s+/).filter(Boolean)) {
           if (!Number.isFinite(startTime) || startTime < 0) {
@@ -158,31 +256,10 @@ export function normalizeLyrics(input: {
         }
       }
 
-      for (let idx = 0; idx < lineWords.length; idx++) {
-        const curr = lineWords[idx]
-        const next = lineWords[idx + 1]
-        const endTime = next
-          ? Math.max(next.startTime, curr.startTime + 0.08)
-          : curr.startTime + DEFAULT_WORD_SPAN
-        const checked = validateSingleWord(
-          {
-            id: `elrc-${parsedEnhancedWords.length}`,
-            text: curr.text,
-            startTime: curr.startTime,
-            endTime,
-            lineId: currentLineId,
-          },
-          `elrc-${parsedEnhancedWords.length}`,
-        )
-        if (!checked) {
-          failedWordCount++
-          continue
-        }
-        parsedEnhancedWords.push(checked)
-      }
+      failedWordCount += pushTimedSegments(lineWords, closingEndTime, lineCounter, parsedEnhancedWords)
     } else {
       for (const lm of lineMatches) {
-        const ts = parseStampParts(lm[1], lm[2], lm[3])
+        const ts = applyOffset(parseStampParts(lm[1], lm[2], lm[3]))
         if (!Number.isFinite(ts) || ts < 0) {
           failedWordCount++
           continue
@@ -194,7 +271,6 @@ export function normalizeLyrics(input: {
 
   if (hasEnhancedWordTags && parsedEnhancedWords.length > 0) {
     parsedEnhancedWords.sort((a, b) => a.startTime - b.startTime)
-    // Tighten endTime against next word start if overlapping from line tail
     for (let i = 0; i < parsedEnhancedWords.length - 1; i++) {
       const curr = parsedEnhancedWords[i]
       const next = parsedEnhancedWords[i + 1]
@@ -221,7 +297,7 @@ export function normalizeLyrics(input: {
     return {
       track: null,
       failedWordCount,
-      errors: ['Malformed or empty LRC response: no valid timestamps found.'],
+      errors: ['No valid LRC timestamps found. Use [mm:ss.xx] line timestamps or <mm:ss.xx> word timestamps.'],
     }
   }
 

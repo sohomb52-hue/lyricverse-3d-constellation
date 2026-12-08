@@ -55,10 +55,7 @@ export function CosmosCanvas() {
   }, [])
 
   const model = useMemo(
-    () =>
-      fontsReady && song.words.length > 0 && song.timestampType !== 'line'
-        ? createConstellationModel(song)
-        : null,
+    () => (fontsReady && song.words.length > 0 ? createConstellationModel(song) : null),
     [fontsReady, song],
   )
 

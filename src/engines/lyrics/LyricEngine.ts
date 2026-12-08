@@ -50,8 +50,8 @@ export class LyricEngine {
 
   setSong(song: Song) {
     this.song = song
-    const isWordLevel = song.words.length > 0 && song.timestampType !== 'line'
-    this.layout = computeConstellationLayout(isWordLevel ? song : createEmptySong())
+    const hasWords = song.words.length > 0
+    this.layout = computeConstellationLayout(hasWords ? song : createEmptySong())
     this.wordStarEngine.setSong(song, this.layout.targets[this.mode])
   }
 
@@ -87,10 +87,9 @@ export class LyricEngine {
 
   /**
    * Returns all words whose timestamps match `currentTime` (`startTime <= currentTime < endTime`).
-   * Never fabricates word-level matches when only line-level timing exists.
    */
   getActiveLyrics(currentTime: number): LyricWord[] {
-    if (this.song.timestampType === 'line') return []
+    if (this.song.words.length === 0) return []
     const words = this.wordStarEngine.getLyricWords()
     const active: LyricWord[] = []
     for (let i = 0; i < words.length; i++) {
@@ -103,8 +102,7 @@ export class LyricEngine {
   }
 
   evaluateAt(time: number): EngineEvaluation {
-    const isLineOnly = this.song.timestampType === 'line'
-    if (isLineOnly) {
+    if (this.song.words.length === 0) {
       return {
         currentWordIndex: -1,
         nextWordIndex: -1,
