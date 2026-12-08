@@ -28,6 +28,8 @@ export interface PlaybackTimelineState {
 }
 
 export interface SynchronizerSnapshot extends PlaybackTimelineState {
+  mode: ConstellationMode
+  lineCount: number
   activeLineIndex: number
   nextWordIndex: number
   currentWord: LyricWord | null

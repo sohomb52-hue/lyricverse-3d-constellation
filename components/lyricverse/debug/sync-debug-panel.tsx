@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import { Bug, ChevronDown, ChevronUp } from 'lucide-react'
+import { MODE_LABELS } from '@/lib/lyricverse/constellation/palettes'
 import { setSyncOffsetMs } from '@/lib/lyricverse/session'
 import { useSynchronizerSnapshot } from '@/lib/lyricverse/state'
 
 /**
  * Development-only synchronization telemetry overlay.
  * Completely omitted in production builds (`process.env.NODE_ENV !== 'development'`).
- * Toggle with Ctrl+Shift+D or Shift+D.
+ * Toggle with Shift+D.
  */
 export function SyncDebugPanel() {
   if (process.env.NODE_ENV !== 'development') return null
@@ -37,12 +38,12 @@ function DevSyncDebugPanelInner() {
   return (
     <aside
       aria-label="Synchronization debug panel"
-      className="fixed top-4 left-4 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-star-glow/25 bg-void-black/90 text-xs text-stellar-white shadow-xl"
+      className="fixed top-4 left-4 z-40 w-84 max-w-[calc(100vw-2rem)] rounded-2xl border border-star-glow/25 bg-void-black/90 text-xs text-stellar-white shadow-xl backdrop-blur-md"
     >
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left font-mono text-[11px] text-star-glow hover:text-stellar-white"
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left font-mono text-[11px] text-star-glow hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
       >
         <span className="flex items-center gap-1.5">
           <Bug className="size-3.5" aria-hidden="true" />
@@ -62,7 +63,10 @@ function DevSyncDebugPanelInner() {
           </dd>
 
           <dt className="text-stellar-white/55">Playback state</dt>
-          <dd className="text-right text-star-glow">{snap.status}</dd>
+          <dd className="text-right text-star-glow">{`${snap.status} (${snap.playbackRate}×)`}</dd>
+
+          <dt className="text-stellar-white/55">Constellation mode</dt>
+          <dd className="text-right text-stellar-white">{MODE_LABELS[snap.mode]}</dd>
 
           <dt className="text-stellar-white/55">Acquisition status</dt>
           <dd className="truncate text-right text-star-glow">{snap.acquisitionStatus}</dd>
@@ -70,11 +74,20 @@ function DevSyncDebugPanelInner() {
           <dt className="text-stellar-white/55">Lyrics provider</dt>
           <dd className="truncate text-right text-stellar-white">{snap.providerName}</dd>
 
+          <dt className="text-stellar-white/55">Timestamp type</dt>
+          <dd className="text-right text-stellar-white">{snap.timestampType}</dd>
+
+          <dt className="text-stellar-white/55">Lines loaded</dt>
+          <dd className="text-right text-stellar-white">{snap.lineCount}</dd>
+
           <dt className="text-stellar-white/55">Retrieved words</dt>
           <dd className="text-right text-stellar-white">{snap.retrievedWordCount}</dd>
 
-          <dt className="text-stellar-white/55">Timestamp type</dt>
-          <dd className="text-right text-stellar-white">{snap.timestampType}</dd>
+          <dt className="text-stellar-white/55">Rendered stars</dt>
+          <dd className="text-right text-stellar-white">{snap.renderedStarCount}</dd>
+
+          <dt className="text-stellar-white/55">Connections</dt>
+          <dd className="text-right text-stellar-white">{snap.connectionCount}</dd>
 
           <dt className="text-stellar-white/55">Active word</dt>
           <dd className="truncate text-right text-stellar-white">{snap.currentWord?.text ?? '—'}</dd>
@@ -106,11 +119,13 @@ function DevSyncDebugPanelInner() {
             </button>
           </dd>
 
-          <dt className="text-stellar-white/55">Rendered stars</dt>
-          <dd className="text-right text-stellar-white">{snap.renderedStarCount}</dd>
-
           <dt className="text-stellar-white/55">Failed words</dt>
           <dd className="text-right text-stellar-white">{snap.failedWordCount}</dd>
+
+          <dt className="text-stellar-white/55">Sync errors</dt>
+          <dd className={snap.error ? 'truncate text-right text-red-300' : 'text-right text-stellar-white/60'}>
+            {snap.error ?? 'None'}
+          </dd>
         </dl>
       )}
     </aside>

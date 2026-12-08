@@ -184,33 +184,13 @@ export function StarRenderer({ model, settings, gesture }: StarRendererProps) {
 
     if (scratch.lastTime !== null && (time < scratch.lastTime || time - scratch.lastTime > 1.5)) {
       objects.wordBursts.reset()
-    }
-    scratch.lastTime = time
-
-    for (const event of model.tracker.poll(time)) {
-      if (event.kind === 'word-start') {
-        const o = event.index * 3
-        if (!reduceMotion) {
-          objects.wordBursts.spawn(positions[o], positions[o + 1], positions[o + 2], time, amplitude)
-        }
-        if (rippleOn) {
-          model.ripples.spawn(positions[o], positions[o + 1], positions[o + 2], time, {
-            speed: isWave ? 4.2 : 5.5,
-            width: isWave ? 1.8 : 1.1,
-            amplitude: 0.42 * amplitude * (isWave ? 1.8 : 1),
-            life: isWave ? RIPPLE_LIFE * 1.4 : RIPPLE_LIFE,
-          })
-        }
-      } else if (event.kind === 'supernova' && effects.supernova && !reduceMotion) {
-        const range = model.lineRanges[event.lineIndex]
-        if (range && range.to >= 0) {
-          const o = range.from * 3
-          scratch.origin.set(positions[o], positions[o + 1], positions[o + 2])
-          const strength = amplitude * (event.reason === 'chorus' ? 1.3 : 1)
-          objects.supernova.trigger(scratch.origin, palette.supernova, palette.ring, strength)
-        }
+      if (time < scratch.lastTime) {
+        model.ripples.ripples.forEach((ripple) => {
+          ripple.active = false
+        })
       }
     }
+    scratch.lastTime = time
 
     const morph = 1 - Math.exp(-dt * (reduceMotion ? 1.4 : MORPH_RATE))
     const targets = model.layout.targets[mode]
@@ -234,6 +214,32 @@ export function StarRenderer({ model, settings, gesture }: StarRendererProps) {
         displaced[o + 1] += Math.sin(displaced[o] * 0.45 + time * 1.35 + i * 0.18) * 0.28 * amplitude
       }
     }
+
+    for (const event of model.tracker.poll(time)) {
+      if (event.kind === 'word-start') {
+        const o = event.index * 3
+        if (!reduceMotion) {
+          objects.wordBursts.spawn(displaced[o], displaced[o + 1], displaced[o + 2], time, amplitude)
+        }
+        if (rippleOn) {
+          model.ripples.spawn(displaced[o], displaced[o + 1], displaced[o + 2], time, {
+            speed: isWave ? 4.2 : 5.5,
+            width: isWave ? 1.8 : 1.1,
+            amplitude: 0.42 * amplitude * (isWave ? 1.8 : 1),
+            life: isWave ? RIPPLE_LIFE * 1.4 : RIPPLE_LIFE,
+          })
+        }
+      } else if (event.kind === 'supernova' && effects.supernova && !reduceMotion) {
+        const range = model.lineRanges[event.lineIndex]
+        if (range && range.to >= 0) {
+          const o = range.from * 3
+          scratch.origin.set(displaced[o], displaced[o + 1], displaced[o + 2])
+          const strength = amplitude * (event.reason === 'chorus' ? 1.3 : 1)
+          objects.supernova.trigger(scratch.origin, palette.supernova, palette.ring, strength)
+        }
+      }
+    }
+
     if (rippleOn) model.ripples.displace(displaced, count, time)
 
     const focusIndex = focused?.index ?? -1

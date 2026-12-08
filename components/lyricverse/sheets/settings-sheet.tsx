@@ -4,8 +4,8 @@ import { useId, type ReactNode } from 'react'
 import { useAuth } from '@/components/lyricverse/auth/auth-context'
 import { MODES } from '@/lib/lyricverse/constellation/layout'
 import { MODE_LABELS, PALETTES, THEME_IDS } from '@/lib/lyricverse/constellation/palettes'
-import { setVolume } from '@/lib/lyricverse/session'
-import { updateEffects, updateUi, useUiState } from '@/lib/lyricverse/state'
+import { setPlaybackRate, setVolume } from '@/lib/lyricverse/session'
+import { updateEffects, updateUi, usePlaybackState, useUiState } from '@/lib/lyricverse/state'
 import type { EffectSettings, QualitySetting } from '@/lib/lyricverse/types'
 import { cn } from '@/lib/utils'
 import { SheetFrame } from './sheet-frame'
@@ -39,6 +39,7 @@ const SELECT =
 
 export function SettingsSheet() {
   const ui = useUiState()
+  const playback = usePlaybackState()
   const { user, signingIn, authError, signInWithGoogle, signOut } = useAuth()
   if (!ui.settingsOpen) return null
 
@@ -161,6 +162,18 @@ export function SettingsSheet() {
           step={0.05}
           onChange={(value) => void updateUi({ animationIntensity: value })}
         />
+
+        <SelectField
+          label="Playback speed"
+          value={String(playback.playbackRate)}
+          onChange={(value) => setPlaybackRate(Number(value))}
+        >
+          {[0.5, 0.75, 1, 1.25, 1.5, 2].map((speed) => (
+            <option key={speed} value={String(speed)}>
+              {`${speed}×`}
+            </option>
+          ))}
+        </SelectField>
 
         <RangeField
           label="Sound volume"

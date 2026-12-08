@@ -132,19 +132,19 @@ export function VoidIntro() {
     }
   }, [palette, reduceMotion])
 
-  function handleEnter(openSheet = true) {
+  function handleOpenLibrary() {
     if (enteredRef.current) return
     enteredRef.current = true
     setLeaving(true)
-    initializeCosmosScene('enter-button-click')
-    void updateUi({ phase: 'experience', sheetOpen: openSheet })
+    initializeCosmosScene('open-library-click')
+    void updateUi({ phase: 'experience', sheetOpen: true })
   }
 
-  function handleStartDemo() {
+  function handleStartDemo(trigger: string) {
     if (enteredRef.current) return
     enteredRef.current = true
     setLeaving(true)
-    initializeCosmosScene('landing-demo-click')
+    initializeCosmosScene(trigger)
     void enterDemo(0)
   }
 
@@ -176,7 +176,7 @@ export function VoidIntro() {
       >
         <button
           type="button"
-          onClick={() => handleEnter(true)}
+          onClick={() => handleStartDemo('logo-enter-click')}
           className="flex shrink-0 items-center gap-2.5 whitespace-nowrap font-sans text-sm font-semibold tracking-[0.18em] text-stellar-white transition hover:opacity-85 focus-visible:outline-2 focus-visible:outline-star-glow"
         >
           <svg
@@ -246,7 +246,7 @@ export function VoidIntro() {
               ref={enterButtonRef}
               type="button"
               disabled={leaving}
-              onClick={() => handleEnter(true)}
+              onClick={() => handleStartDemo('enter-button-click')}
               className="inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-medium whitespace-nowrap text-void-black transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-60"
               style={{
                 backgroundColor: palette.chorus,
@@ -260,10 +260,10 @@ export function VoidIntro() {
             <button
               type="button"
               disabled={leaving}
-              onClick={handleStartDemo}
+              onClick={handleOpenLibrary}
               className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 text-sm font-medium whitespace-nowrap text-stellar-white transition hover:border-white/45 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-60"
             >
-              <span>{'Play demo song'}</span>
+              <span>{'Load your music'}</span>
             </button>
           </div>
         </div>

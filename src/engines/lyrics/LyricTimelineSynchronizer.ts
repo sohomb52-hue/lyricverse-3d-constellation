@@ -159,6 +159,8 @@ export class LyricTimelineSynchronizer {
     const quantizedTime = Math.floor(next.currentTime * 10)
     const key = [
       next.status,
+      next.mode,
+      next.lineCount,
       next.activeTrackId,
       next.currentWordIndex,
       next.nextWordIndex,
@@ -226,6 +228,8 @@ export class LyricTimelineSynchronizer {
     return {
       isPlaying: status === 'playing',
       status,
+      mode: lyricEngine.getMode(),
+      lineCount: this.song.lines.length,
       currentTime: Math.round(time * 100) / 100,
       duration,
       playbackRate: this.playbackRate,

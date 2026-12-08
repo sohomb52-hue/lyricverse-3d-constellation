@@ -1,13 +1,11 @@
 'use client'
 
-import { sectionAt } from '@/lib/lyricverse/song'
 import { updateUi, useFocusedWord, useSong, useSynchronizerSnapshot, useUiState } from '@/lib/lyricverse/state'
 
 /**
- * LyricHud intentionally renders NO ordinary karaoke/subtitle overlay when the
- * 3D word-star constellation engine is active — every lyric word lives directly on
- * its glowing star in 3D space. Only acquisition/status notices and clicked-star
- * selection indicators appear here.
+ * LyricHud intentionally renders NO ordinary karaoke/subtitle overlay.
+ * Every lyric word lives directly on its glowing star in 3D space.
+ * Only acquisition/alignment prompts and clicked-star selection notices appear here.
  */
 export function LyricHud() {
   const ui = useUiState()
@@ -17,17 +15,13 @@ export function LyricHud() {
 
   if (!ui.lyricsVisible) return null
 
-  const time = snap.currentTime
-  const lineIndex = snap.activeLineIndex
-  const line = lineIndex >= 0 ? song.lines[lineIndex] : null
-  const section = sectionAt(song, time)
   const isWordLevel = snap.timestampType === 'word' && song.words.length > 0
   const isLineOnly = snap.timestampType === 'line'
 
   if (snap.acquisitionStatus === 'LOADING') {
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-32 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-36">
-        <p className="rounded-full border border-star-glow/25 bg-void-black/70 px-5 py-2 text-sm text-star-glow">
+      <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
+        <p className="rounded-xl border border-white/10 bg-void-black/75 px-4 py-2 text-sm text-star-glow">
           {snap.acquisitionMessage}
         </p>
       </div>
@@ -40,13 +34,13 @@ export function LyricHud() {
     snap.acquisitionStatus === 'UNSUPPORTED_SOURCE'
   ) {
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-32 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-36">
-        <div className="pointer-events-auto flex flex-col items-center gap-2 rounded-2xl border border-star-glow/20 bg-void-black/75 px-5 py-3">
+      <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
+        <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2 rounded-2xl border border-white/10 bg-void-black/75 px-5 py-3">
           <p className="text-sm text-stellar-white/90">{snap.acquisitionMessage}</p>
           <button
             type="button"
             onClick={() => void updateUi({ sheetOpen: true })}
-            className="text-xs font-medium text-star-glow underline underline-offset-4 hover:text-stellar-white"
+            className="text-xs font-medium text-star-glow underline underline-offset-4 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
           >
             {'Open Music to search lyrics or run authorised audio alignment'}
           </button>
@@ -57,26 +51,18 @@ export function LyricHud() {
 
   if (isLineOnly) {
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-32 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-36">
-        <div className="pointer-events-auto flex max-w-2xl flex-col items-center gap-2">
-          <p className="rounded-full border border-amber-300/30 bg-void-black/75 px-4 py-1 text-xs text-amber-200">
-            {snap.acquisitionMessage}
+      <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
+        <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2 rounded-2xl border border-amber-300/25 bg-void-black/80 px-5 py-3.5">
+          <p className="text-sm text-amber-100">{snap.acquisitionMessage}</p>
+          <p className="text-xs text-stellar-white/70">
+            {'Word-level timestamps are required to ignite individual word stars and sequential connections.'}
           </p>
-          {line ? (
-            <p className="font-sans text-2xl font-semibold leading-snug tracking-tight text-stellar-white/90 md:text-4xl">
-              {line.text}
-            </p>
-          ) : (
-            <p className="font-sans text-lg font-medium tracking-wide text-stellar-white/55 capitalize">
-              {snap.status === 'ended' ? 'Track complete' : section ? section.kind : 'Instrumental'}
-            </p>
-          )}
           <button
             type="button"
             onClick={() => void updateUi({ sheetOpen: true })}
-            className="text-xs text-star-glow/90 underline underline-offset-4 hover:text-stellar-white"
+            className="text-xs font-medium text-star-glow underline underline-offset-4 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
           >
-            {'Run authorised audio alignment for word-level stars'}
+            {'Open Music to supply Enhanced LRC or run authorised audio alignment'}
           </button>
         </div>
       </div>
@@ -85,10 +71,14 @@ export function LyricHud() {
 
   if (song.words.length === 0) {
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-32 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-36">
-        <p className="max-w-md text-sm text-muted-foreground">
+      <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
+        <button
+          type="button"
+          onClick={() => void updateUi({ sheetOpen: true })}
+          className="pointer-events-auto max-w-md rounded-xl border border-white/10 bg-void-black/70 px-4 py-2 text-sm text-stellar-white/75 transition hover:border-star-glow/40 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
+        >
           {'Open Music to start a demo, import audio from YouTube, or load local audio.'}
-        </p>
+        </button>
       </div>
     )
   }
@@ -98,9 +88,11 @@ export function LyricHud() {
   }
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-32 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-36">
+    <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
       {focused && (
-        <p className="text-xs tracking-[0.2em] text-star-glow/85 uppercase">{`Selected: ${focused.text}`}</p>
+        <p className="rounded-lg border border-white/10 bg-void-black/70 px-3 py-1 text-xs tracking-wide text-star-glow/90">
+          {`Selected · ${focused.text}`}
+        </p>
       )}
     </div>
   )

@@ -13,19 +13,19 @@ import {
   Settings2,
   SkipBack,
   SkipForward,
-  Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react'
 import { MODES } from '@/lib/lyricverse/constellation/layout'
-import { MODE_LABELS } from '@/lib/lyricverse/constellation/palettes'
+import { MODE_DESCRIPTIONS, MODE_LABELS } from '@/lib/lyricverse/constellation/palettes'
 import {
   exitExperience,
   nextTrack,
   previousTrack,
   restartPlayback,
   seekTo,
+  setPlaybackRate,
   setVolume,
   togglePlayback,
 } from '@/lib/lyricverse/session'
@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils'
 
 const DEFAULT_VOLUME = 0.9
 const IDLE_HIDE_MS = 3200
+const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 
 export function PlayerControls() {
   const ui = useUiState()
@@ -59,12 +60,6 @@ export function PlayerControls() {
     void setVolume(0)
   }
 
-  function cycleConstellationMode() {
-    const idx = MODES.indexOf(ui.mode)
-    const nextMode = MODES[(idx + 1) % MODES.length]
-    void updateUi({ mode: nextMode })
-  }
-
   return (
     <>
       <button
@@ -81,28 +76,80 @@ export function PlayerControls() {
 
       <div
         className={cn(
-          'fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] transition-opacity duration-700',
+          'fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-opacity duration-700',
           visible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
-        <div className="flex w-full max-w-2xl flex-col gap-3 rounded-3xl border border-white/10 bg-void-black/80 px-4 py-3 shadow-2xl md:px-6">
-          <div className="flex items-center justify-between gap-3 text-xs text-stellar-white/70">
-            <p className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate font-medium text-stellar-white">{playback.title || 'No source playing'}</span>
-              {song.artist && <span className="truncate text-stellar-white/55">{`· ${song.artist}`}</span>}
+        <div className="flex w-full max-w-3xl flex-col gap-2 rounded-2xl border border-white/10 bg-void-black/80 px-3.5 py-2.5 shadow-2xl backdrop-blur-md md:gap-2.5 md:px-5 md:py-3">
+          {/* Top metadata + mode selector + speed + time */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-stellar-white/70">
+            <p className="flex min-w-0 items-baseline gap-1.5">
+              <span className="max-w-[180px] truncate font-medium text-stellar-white sm:max-w-[220px]">
+                {playback.title || 'No source playing'}
+              </span>
+              {song.artist && (
+                <span className="hidden truncate text-stellar-white/55 sm:inline">{`· ${song.artist}`}</span>
+              )}
               {playback.kind && (
-                <span className="hidden shrink-0 text-star-glow/80 sm:inline">
+                <span className="hidden shrink-0 text-star-glow/80 lg:inline">
                   {playback.kind === 'demo'
-                    ? 'Built-in demo'
+                    ? '· Built-in demo'
                     : playback.kind === 'youtube'
-                      ? 'YouTube audio'
-                      : 'Local audio'}
+                      ? '· YouTube audio'
+                      : '· Local audio'}
                 </span>
               )}
             </p>
-            <p className="shrink-0 tabular-nums">
-              {formatTime(playback.time)} / {playback.duration ? formatTime(playback.duration) : '--:--'}
-            </p>
+
+            <div className="flex items-center gap-2">
+              <div
+                role="group"
+                aria-label="Constellation mode"
+                className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5"
+              >
+                {MODES.map((mode) => {
+                  const active = ui.mode === mode
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={active}
+                      title={MODE_DESCRIPTIONS[mode]}
+                      onClick={() => void updateUi({ mode })}
+                      className={cn(
+                        'shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-star-glow sm:px-2.5',
+                        active
+                          ? 'bg-star-glow/20 text-stellar-white ring-1 ring-star-glow/50'
+                          : 'text-stellar-white/65 hover:text-stellar-white',
+                      )}
+                    >
+                      {MODE_LABELS[mode]}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <label className="sr-only" htmlFor="lv-speed">
+                Playback speed
+              </label>
+              <select
+                id="lv-speed"
+                aria-label="Playback speed"
+                value={playback.playbackRate}
+                onChange={(event) => setPlaybackRate(Number(event.target.value))}
+                className="h-7 shrink-0 rounded-lg border border-white/10 bg-void-black/90 px-1.5 text-[11px] font-medium tabular-nums text-stellar-white/85 transition hover:border-star-glow/40 focus-visible:outline-2 focus-visible:outline-star-glow"
+              >
+                {PLAYBACK_SPEEDS.map((speed) => (
+                  <option key={speed} value={speed}>
+                    {`${speed}×`}
+                  </option>
+                ))}
+              </select>
+
+              <p className="shrink-0 tabular-nums text-stellar-white/80">
+                {formatTime(playback.time)} / {playback.duration ? formatTime(playback.duration) : '--:--'}
+              </p>
+            </div>
           </div>
 
           <label className="sr-only" htmlFor="lv-seek">
@@ -120,6 +167,7 @@ export function PlayerControls() {
             className="w-full accent-star-glow disabled:opacity-40"
           />
 
+          {/* Primary Transport & Actions */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <ControlButton label="Music sources" onClick={() => void updateUi({ sheetOpen: true })}>
@@ -128,16 +176,6 @@ export function PlayerControls() {
               <ControlButton label="Restart track" disabled={!hasSource} onClick={() => void restartPlayback()}>
                 <RotateCcw />
               </ControlButton>
-              <button
-                type="button"
-                aria-label={`Switch constellation mode (${MODE_LABELS[ui.mode]})`}
-                title={`Mode: ${MODE_LABELS[ui.mode]}`}
-                onClick={cycleConstellationMode}
-                className="flex h-10 items-center gap-1.5 rounded-full border border-white/10 px-2.5 text-xs text-stellar-white/80 transition hover:border-star-glow/40 hover:bg-white/5 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow"
-              >
-                <Sparkles className="size-3.5 text-star-glow" aria-hidden="true" />
-                <span className="hidden sm:inline">{MODE_LABELS[ui.mode]}</span>
-              </button>
             </div>
 
             <div className="flex items-center gap-1 md:gap-1.5">
@@ -156,12 +194,12 @@ export function PlayerControls() {
                 aria-label={isPlaying ? 'Pause' : 'Play'}
                 disabled={!hasSource || isLoading}
                 onClick={() => void togglePlayback()}
-                className="grid size-12 place-items-center rounded-full bg-stellar-white text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-40"
+                className="grid size-11 place-items-center rounded-full bg-stellar-white text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-40"
               >
                 {isPlaying ? (
-                  <Pause className="size-5 fill-current" aria-hidden="true" />
+                  <Pause className="size-4 fill-current" aria-hidden="true" />
                 ) : (
-                  <Play className="size-5 fill-current" aria-hidden="true" />
+                  <Play className="size-4 fill-current" aria-hidden="true" />
                 )}
               </button>
               <ControlButton
