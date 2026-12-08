@@ -1,0 +1,610 @@
+'use client'
+
+import { useEffect, useRef, type RefObject } from 'react'
+import * as THREE from 'three'
+import type { Palette } from '@/lib/lyricverse/constellation/palettes'
+import { TILE_SRC } from '@/src/shaders/orb-gallery/orb-tiles'
+
+const COLS = 12
+const ROWS = 8
+const TILES = COLS * ROWS
+
+const SPHERE = {
+  R: 1,
+  nEquator: 20,
+  latLimit: 84,
+  gap: 0.1,
+} as const
+
+const ASPECTS = [1.62, 1.56, 1.5, 1.5, 1.5, 1.44, 1.38, 1.32] as const
+const HOVER_POP = 1.12
+const AUTO_ROTATION_RAD_PER_SEC = (Math.PI * 2) / 20
+const SEG = 7
+const PER = 4 * (SEG + 1)
+
+interface CardRecord {
+  lat: number
+  lon: number
+  rad: number
+  w: number
+  h: number
+  roll: number
+  tile: number
+  basis: { n: [number, number, number]; R: [number, number, number]; U: [number, number, number] }
+  outline: [number, number][]
+  vBase: number
+}
+
+interface OrbGalleryStageProps {
+  palette: Palette
+  reduceMotion: boolean
+  clearanceRefs: readonly RefObject<HTMLElement | null>[]
+  onFirstDrag?: () => void
+}
+
+function mulberry32(seed: number) {
+  let a = seed
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const pick = <T,>(r: () => number, arr: readonly T[]) =>
+  arr[Math.min(arr.length - 1, (r() * arr.length) | 0)]
+
+const rr = (r: () => number, a: number, b: number) => a + r() * (b - a)
+
+function buildCards(): CardRecord[] {
+  const r = mulberry32(424242)
+  const out: CardRecord[] = []
+  const lim = (SPHERE.latLimit * Math.PI) / 180
+  const cellEq = (2 * Math.PI) / SPHERE.nEquator
+  const nRings = Math.max(1, Math.round((lim * 2) / (cellEq / 1.5)))
+  const pitch = (lim * 2) / nRings
+
+  for (let j = 0; j <= nRings; j++) {
+    const lat = -lim + j * pitch
+    const cl = Math.max(0.05, Math.cos(lat))
+    const n = Math.max(1, Math.round(SPHERE.nEquator * cl))
+    const cellW = (2 * Math.PI * cl) / n
+    const cellH = pitch
+    const maxW = cellW * (1 - SPHERE.gap)
+    const maxH = cellH * (1 - SPHERE.gap)
+    const off = r() * Math.PI * 2
+
+    for (let i = 0; i < n; i++) {
+      const asp = pick(r, ASPECTS)
+      const roll = rr(r, -0.045, 0.045)
+      const ca = Math.cos(roll)
+      const sa = Math.abs(Math.sin(roll))
+      let w = Math.min(maxW / (ca + sa / asp), maxH / (ca / asp + sa))
+      w *= rr(r, 0.86, 0.96)
+      const h = w / asp
+      const slackLon = Math.max(0, (cellW - (w * ca + h * sa)) / 2)
+      out.push({
+        lat,
+        lon: off + (i / n) * Math.PI * 2 + (slackLon / cl) * rr(r, -0.85, 0.85),
+        rad: SPHERE.R * (1 + rr(r, 0, 0.02)),
+        w,
+        h,
+        roll,
+        tile: 0,
+        basis: { n: [0, 0, 1], R: [1, 0, 0], U: [0, 1, 0] },
+        outline: [],
+        vBase: 0,
+      })
+    }
+  }
+
+  const idx = out.map((_, i) => i)
+  for (let i = idx.length - 1; i > 0; i--) {
+    const k = (r() * (i + 1)) | 0
+    ;[idx[i], idx[k]] = [idx[k], idx[i]]
+  }
+  idx.forEach((o, i) => {
+    out[o].tile = i % TILES
+  })
+
+  const dir = out.map((c) => {
+    const cl = Math.cos(c.lat)
+    return [cl * Math.sin(c.lon), Math.sin(c.lat), cl * Math.cos(c.lon)] as const
+  })
+
+  const minDot = Math.cos(0.62)
+  const clash = (i: number) => {
+    for (let j = 0; j < out.length; j++) {
+      if (j === i || out[j].tile !== out[i].tile) continue
+      const d = dir[i][0] * dir[j][0] + dir[i][1] * dir[j][1] + dir[i][2] * dir[j][2]
+      if (d > minDot) return true
+    }
+    return false
+  }
+
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 0; i < out.length; i++) {
+      if (!clash(i)) continue
+      for (let t = 0; t < 24; t++) {
+        const k = (r() * out.length) | 0
+        if (k === i) continue
+        const a = out[i].tile
+        const b = out[k].tile
+        out[i].tile = b
+        out[k].tile = a
+        if (!clash(i) && !clash(k)) break
+        out[i].tile = a
+        out[k].tile = b
+      }
+    }
+  }
+
+  return out
+}
+
+function cardOutline(w: number, h: number, rad: number, seg: number): [number, number][] {
+  const a = w / 2
+  const b = h / 2
+  const q = Math.min(rad, a * 0.9, b * 0.9)
+  const pts: [number, number][] = []
+  const corners: [number, number, number][] = [
+    [a - q, b - q, 0],
+    [-a + q, b - q, Math.PI / 2],
+    [-a + q, -b + q, Math.PI],
+    [a - q, -b + q, -Math.PI / 2],
+  ]
+  for (const [cx, cy, a0] of corners) {
+    for (let s = 0; s <= seg; s++) {
+      const t = a0 + (s / seg) * (Math.PI / 2)
+      pts.push([cx + Math.cos(t) * q, cy + Math.sin(t) * q])
+    }
+  }
+  return pts
+}
+
+function cardBasis(c: CardRecord) {
+  const cl = Math.cos(c.lat)
+  const sl = Math.sin(c.lat)
+  const cs = Math.cos(c.lon)
+  const sn = Math.sin(c.lon)
+  const n: [number, number, number] = [cl * sn, sl, cl * cs]
+  const u: [number, number, number] = [-sl * sn, cl, -sl * cs]
+  const g: [number, number, number] = [
+    u[1] * n[2] - u[2] * n[1],
+    u[2] * n[0] - u[0] * n[2],
+    u[0] * n[1] - u[1] * n[0],
+  ]
+  const cr = Math.cos(c.roll)
+  const sr = Math.sin(c.roll)
+  return {
+    n,
+    R: [g[0] * cr + u[0] * sr, g[1] * cr + u[1] * sr, g[2] * cr + u[2] * sr] as [number, number, number],
+    U: [u[0] * cr - g[0] * sr, u[1] * cr - g[1] * sr, u[2] * cr - g[2] * sr] as [number, number, number],
+  }
+}
+
+function writeCard(pos: Float32Array, c: CardRecord, scale: number, radMul: number) {
+  const b = c.basis
+  const rad = c.rad * radMul
+  const ox = b.n[0] * rad
+  const oy = b.n[1] * rad
+  const oz = b.n[2] * rad
+  let p = c.vBase * 3
+  pos[p++] = ox
+  pos[p++] = oy
+  pos[p++] = oz
+  for (let i = 0; i < c.outline.length; i++) {
+    const x = c.outline[i][0] * scale
+    const y = c.outline[i][1] * scale
+    pos[p++] = ox + b.R[0] * x + b.U[0] * y
+    pos[p++] = oy + b.R[1] * x + b.U[1] * y
+    pos[p++] = oz + b.R[2] * x + b.U[2] * y
+  }
+}
+
+function clearTo(cx: number, cy: number, el: HTMLElement | null) {
+  if (!el) return Number.POSITIVE_INFINITY
+  const r = el.getBoundingClientRect()
+  if (r.width === 0 && r.height === 0) return Number.POSITIVE_INFINITY
+  const dx = Math.max(r.left - cx, 0, cx - r.right)
+  const dy = Math.max(r.top - cy, 0, cy - r.bottom)
+  return Math.hypot(dx, dy)
+}
+
+export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstDrag }: OrbGalleryStageProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const themeTintRef = useRef(new THREE.Color('#ffffff'))
+  const backdropRef = useRef(palette.backdrop)
+  const reduceRef = useRef(reduceMotion)
+  const dragCallbackRef = useRef(onFirstDrag)
+
+  useEffect(() => {
+    // Harmonize idle orb plates gently with active Lyricverse theme while keeping UI tiles legible
+    const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(palette.glass), 0.14)
+    themeTintRef.current.copy(tint)
+    backdropRef.current = palette.backdrop
+  }, [palette])
+
+  useEffect(() => {
+    reduceRef.current = reduceMotion
+  }, [reduceMotion])
+
+  useEffect(() => {
+    dragCallbackRef.current = onFirstDrag
+  }, [onFirstDrag])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const parent = canvas.parentElement
+    if (!parent) return
+
+    let disposed = false
+    let rafId = 0
+    let resizeObserver: ResizeObserver | null = null
+
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance',
+      })
+    } catch {
+      return
+    }
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.setClearColor(0x000000, 0)
+
+    const maxTex = renderer.capabilities.maxTextureSize || 4096
+    const tileW = maxTex >= 4608 ? 384 : 256
+    const tileH = maxTex >= 4608 ? 256 : 170
+
+    const atlasCanvas = document.createElement('canvas')
+    atlasCanvas.width = tileW * COLS
+    atlasCanvas.height = tileH * ROWS
+    const atlasCtx = atlasCanvas.getContext('2d')
+    if (atlasCtx) {
+      atlasCtx.fillStyle = backdropRef.current
+      atlasCtx.fillRect(0, 0, atlasCanvas.width, atlasCanvas.height)
+    }
+
+    const atlasTex = new THREE.CanvasTexture(atlasCanvas)
+    atlasTex.flipY = false
+    atlasTex.colorSpace = THREE.SRGBColorSpace
+    atlasTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+    atlasTex.minFilter = THREE.LinearMipmapLinearFilter
+    atlasTex.magFilter = THREE.LinearFilter
+    atlasTex.generateMipmaps = true
+
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera(19, 1, 0.1, 60)
+
+    const cards = buildCards()
+    const hoverT = new Float32Array(cards.length)
+    const live = new Set<number>()
+
+    const vCount = cards.length * (PER + 1)
+    const pos = new Float32Array(vCount * 3)
+    const uv = new Float32Array(vCount * 2)
+    const col = new Float32Array(vCount * 3).fill(1)
+    const idx = new Uint32Array(cards.length * PER * 3)
+    const tileU = 1 / COLS
+    const tileV = 1 / ROWS
+    const inset = 0.5 / tileW
+    let up = 0
+    let ip = 0
+    let vbase = 0
+
+    for (const c of cards) {
+      c.basis = cardBasis(c)
+      c.outline = cardOutline(c.w, c.h, c.w * 0.065, SEG)
+      c.vBase = vbase
+      writeCard(pos, c, 1, 1)
+
+      const cl = c.tile % COLS
+      const row = (c.tile / COLS) | 0
+      const asp = c.w / c.h
+      const tileAsp = tileW / tileH
+      const us = asp > tileAsp ? 1 : asp / tileAsp
+      const vs = asp > tileAsp ? tileAsp / asp : 1
+
+      uv[up++] = (cl + 0.5) * tileU
+      uv[up++] = (row + 0.5) * tileV
+      for (let i = 0; i < c.outline.length; i++) {
+        const lu = 0.5 + (c.outline[i][0] / c.w) * us
+        const lv = 0.5 + (c.outline[i][1] / c.h) * vs
+        uv[up++] = (cl + Math.min(1 - inset, Math.max(inset, lu))) * tileU
+        uv[up++] = (row + (1 - Math.min(1 - inset, Math.max(inset, lv)))) * tileV
+      }
+      for (let i = 0; i < PER; i++) {
+        idx[ip++] = vbase
+        idx[ip++] = vbase + 1 + i
+        idx[ip++] = vbase + 1 + ((i + 1) % PER)
+      }
+      vbase += PER + 1
+    }
+
+    const geo = new THREE.BufferGeometry()
+    const posAttr = new THREE.BufferAttribute(pos, 3)
+    const colAttr = new THREE.BufferAttribute(col, 3)
+    geo.setAttribute('position', posAttr)
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    geo.setAttribute('color', colAttr)
+    geo.setIndex(new THREE.BufferAttribute(idx, 1))
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.35)
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: atlasTex,
+      side: THREE.FrontSide,
+      vertexColors: true,
+      toneMapped: false,
+    })
+    const cardMesh = new THREE.Mesh(geo, mat)
+    const orbGroup = new THREE.Group()
+    orbGroup.add(cardMesh)
+    scene.add(orbGroup)
+
+    // Populate WebP tile atlas asynchronously
+    Promise.all(
+      TILE_SRC.slice(0, TILES).map(
+        (src) =>
+          new Promise<HTMLImageElement | null>((resolve) => {
+            const im = new Image()
+            im.onload = () => resolve(im)
+            im.onerror = () => resolve(null)
+            im.src = src
+          }),
+      ),
+    ).then((imgs) => {
+      if (disposed || !atlasCtx) return
+      imgs.forEach((im, i) => {
+        if (!im) return
+        atlasCtx.drawImage(im, (i % COLS) * tileW, ((i / COLS) | 0) * tileH, tileW, tileH)
+      })
+      atlasTex.needsUpdate = true
+    })
+
+    let fitW = 0
+    let fitH = 0
+    const fitCamera = (force = false) => {
+      const w = parent.clientWidth
+      const h = parent.clientHeight
+      if (w < 2 || h < 2) return
+      if (!force && w === fitW && h === fitH) return
+      fitW = w
+      fitH = h
+
+      const D = 4.0
+      const alpha = Math.asin(1 / D)
+      let diameter: number
+      if (window.innerWidth <= 900) {
+        diameter = Math.min(0.9 * w, 0.92 * h)
+      } else {
+        const cx = w / 2
+        const cy = h / 2
+        let radius = Math.min(0.31 * w, 0.45 * h)
+        for (const ref of clearanceRefs) {
+          radius = Math.min(radius, clearTo(cx, cy, ref.current) - 18)
+        }
+        diameter = 2 * Math.max(84, radius)
+      }
+      const halfFov = Math.atan((Math.tan(alpha) * h) / diameter)
+      camera.fov = Math.max(4, Math.min(100, (halfFov * 2 * 180) / Math.PI))
+      camera.aspect = w / h
+      camera.position.set(0, 0, D)
+      camera.updateProjectionMatrix()
+      orbGroup.position.y = 0
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setSize(w, h, false)
+    }
+
+    let yaw = 0
+    let pitch = 0
+    let yawVel = 0
+    let pitchVel = 0
+    let dragging = false
+    let draggedOnce = false
+    let lastPointer: { x: number; y: number } | null = null
+
+    const canHover =
+      typeof window.matchMedia !== 'function' ||
+      window.matchMedia('(hover:hover) and (pointer:fine)').matches
+    const raycaster = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+    const hoverBall = new THREE.Sphere(new THREE.Vector3(), 1.06)
+    const hitPt = new THREE.Vector3()
+    const scratchColor = new THREE.Color()
+    let hoverPos: { x: number; y: number } | null = null
+    let hoverIdx = -1
+    let dimT = 0
+    let slowT = 0
+
+    const radPx = () => Math.min(canvas.clientWidth, canvas.clientHeight) || 1
+
+    const onPointerDown = (e: PointerEvent) => {
+      dragging = true
+      if (!draggedOnce) {
+        draggedOnce = true
+        dragCallbackRef.current?.()
+      }
+      canvas.style.cursor = 'grabbing'
+      try {
+        canvas.setPointerCapture(e.pointerId)
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
+      lastPointer = { x: e.clientX, y: e.clientY }
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (canHover && e.pointerType !== 'touch') {
+        const b = canvas.getBoundingClientRect()
+        hoverPos = {
+          x: ((e.clientX - b.left) / b.width) * 2 - 1,
+          y: -((e.clientY - b.top) / b.height) * 2 + 1,
+        }
+      }
+      if (!dragging || !lastPointer) return
+      const dx = e.clientX - lastPointer.x
+      const dy = e.clientY - lastPointer.y
+      lastPointer = { x: e.clientX, y: e.clientY }
+      const k = 2.6 / radPx()
+      yaw += dx * k
+      yawVel = dx * k * 60 * 0.35
+      pitch = Math.max(-0.26, Math.min(0.26, pitch + dy * k * 0.55))
+      pitchVel = dy * k * 60 * 0.2
+    }
+
+    const endDrag = (e: PointerEvent) => {
+      if (!dragging) return
+      dragging = false
+      canvas.style.cursor = 'grab'
+      lastPointer = null
+      try {
+        canvas.releasePointerCapture(e.pointerId)
+      } catch {
+        // Ignore if not captured
+      }
+    }
+
+    const onPointerLeave = (e: PointerEvent) => {
+      hoverPos = null
+      endDrag(e)
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown)
+    canvas.addEventListener('pointermove', onPointerMove)
+    canvas.addEventListener('pointerup', endDrag)
+    canvas.addEventListener('pointercancel', endDrag)
+    canvas.addEventListener('pointerleave', onPointerLeave)
+
+    const onWindowResize = () => fitCamera(true)
+    window.addEventListener('resize', onWindowResize)
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => fitCamera())
+      resizeObserver.observe(parent)
+    }
+
+    fitCamera(true)
+
+    let prev = performance.now()
+    const updateHover = (dt: number) => {
+      let want = -1
+      if (hoverPos && !dragging && canHover) {
+        ndc.set(hoverPos.x, hoverPos.y)
+        raycaster.setFromCamera(ndc, camera)
+        hoverBall.center.copy(orbGroup.position)
+        if (raycaster.ray.intersectsSphere(hoverBall)) {
+          const hit = raycaster.intersectObject(cardMesh, false)[0]
+          if (hit && hit.faceIndex != null) {
+            want = Math.floor(hit.faceIndex / PER)
+          } else if (hoverIdx >= 0) {
+            want = hoverIdx
+          } else if (raycaster.ray.intersectSphere(hoverBall, hitPt)) {
+            orbGroup.worldToLocal(hitPt).normalize()
+            let best = -1
+            let bd = -2
+            for (let i = 0; i < cards.length; i++) {
+              const n = cards[i].basis.n
+              const d = n[0] * hitPt.x + n[1] * hitPt.y + n[2] * hitPt.z
+              if (d > bd) {
+                bd = d
+                best = i
+              }
+            }
+            want = best
+          }
+        }
+      }
+
+      if (want !== hoverIdx) {
+        if (hoverIdx >= 0) live.add(hoverIdx)
+        if (want >= 0) live.add(want)
+        hoverIdx = want
+      }
+
+      const ease = 1 - Math.pow(0.0009, dt)
+      dimT += ((hoverIdx >= 0 ? 1 : 0) - dimT) * ease
+      slowT += ((hoverIdx >= 0 ? 1 : 0) - slowT) * ease
+      const dimTo = 1 - 0.42 * dimT
+      scratchColor.copy(themeTintRef.current).multiplyScalar(dimTo)
+      mat.color.copy(scratchColor)
+
+      let movedGeo = false
+      let movedCol = false
+      for (const i of Array.from(live)) {
+        const target = i === hoverIdx ? 1 : 0
+        const t = hoverT[i] + (target - hoverT[i]) * ease
+        hoverT[i] = Math.abs(t - target) < 0.0015 ? target : t
+        const c = cards[i]
+        const k = 1 + hoverT[i] * (HOVER_POP - 1)
+        writeCard(pos, c, k, k)
+        movedGeo = true
+
+        const lift = 1 + hoverT[i] * (1 / dimTo - 1)
+        const v0 = c.vBase * 3
+        const v1 = v0 + (PER + 1) * 3
+        for (let v = v0; v < v1; v++) col[v] = lift
+        movedCol = true
+
+        if (hoverT[i] === 0 && i !== hoverIdx) live.delete(i)
+      }
+
+      if (movedGeo) posAttr.needsUpdate = true
+      if (movedCol) colAttr.needsUpdate = true
+    }
+
+    const tick = (now: number) => {
+      if (disposed) return
+      rafId = requestAnimationFrame(tick)
+      let dt = (now - prev) / 1000
+      prev = now
+      if (dt > 0.1) dt = 0.1
+      fitCamera()
+
+      if (!dragging) {
+        const autoSpeed = reduceRef.current ? 0 : AUTO_ROTATION_RAD_PER_SEC
+        yaw += (autoSpeed * (1 - 0.78 * slowT) + yawVel) * dt
+        yawVel *= Math.pow(0.0016, dt)
+        pitch += pitchVel * dt
+        pitchVel *= Math.pow(0.0016, dt)
+        pitch *= Math.pow(0.22, dt)
+      }
+
+      orbGroup.rotation.set(pitch, yaw, 0)
+      updateHover(dt)
+      renderer.render(scene, camera)
+    }
+
+    rafId = requestAnimationFrame(tick)
+
+    return () => {
+      disposed = true
+      cancelAnimationFrame(rafId)
+      resizeObserver?.disconnect()
+      window.removeEventListener('resize', onWindowResize)
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('pointermove', onPointerMove)
+      canvas.removeEventListener('pointerup', endDrag)
+      canvas.removeEventListener('pointercancel', endDrag)
+      canvas.removeEventListener('pointerleave', onPointerLeave)
+      geo.dispose()
+      mat.dispose()
+      atlasTex.dispose()
+      renderer.dispose()
+    }
+  }, [clearanceRefs])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-label="Interactive 3D sphere of Lyricverse visual references"
+      className="absolute inset-0 block size-full cursor-grab touch-none"
+    />
+  )
+}
