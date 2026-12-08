@@ -202,6 +202,36 @@ function MediaSheetPanel() {
 
     if (res.error) {
       setYtError(res.error)
+      return
+    }
+
+    // Automatically search timed LRC for the YouTube video to provide high-precision word/line sync instantly
+    if (discovery.video.title) {
+      try {
+        const searchRes = await searchTimedLyrics({
+          title: discovery.video.title,
+          artist: discovery.video.artist || discovery.video.channelTitle || '',
+          duration: discovery.video.durationSec,
+        })
+        if (searchRes.candidates.length > 0) {
+          setLrcCandidates(searchRes.candidates)
+          const best = searchRes.candidates[0]
+          if (best && best.matchScore >= 0.70) {
+            setLrcText(best.rawSyncedLyrics)
+            setLrcFileName(null)
+            const acquired = selectMatchedCandidate(best)
+            if (acquired.track) {
+              const timingMethod: TimingMethod = acquired.track.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
+              await applyLrcToActiveSource(acquired.track, {
+                closeSheet: true,
+                alignmentMessage: `YouTube + ${timingMethod === 'lrc-word' ? 'Enhanced LRC' : 'Synced LRC'} (${acquired.track.words.length} words)`,
+              })
+            }
+          }
+        }
+      } catch {
+        // Ignore background search errors
+      }
     }
   }
 
