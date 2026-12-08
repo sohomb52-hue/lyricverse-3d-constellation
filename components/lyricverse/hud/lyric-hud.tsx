@@ -56,10 +56,12 @@ export function LyricHud() {
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-2 px-6 text-center md:bottom-40">
-      {/* STATE B — LINE TIMING ONLY explicit lower-precision indicator */}
+      {/* Explicit approximate indicator whenever timing is estimated from line timestamps */}
       {snap.discoveryState === 'LINE_TIMING' && (
         <p className="rounded-lg border border-amber-300/25 bg-void-black/75 px-3 py-1 text-xs tracking-wide text-amber-200/90">
-          {'Line Timing Only · Lower-precision phrase constellation (word timestamps unavailable)'}
+          {snap.timingMethod === 'lrc-line'
+            ? 'Synced LRC · Approximate word cadence (line-timed fallback)'
+            : 'Line Timing Only · Lower-precision phrase constellation'}
         </p>
       )}
       {focused && (

@@ -280,7 +280,7 @@ export async function applyLrcToActiveSource(
     youtubeVideo: currentSong.youtubeVideo ?? lrcSong.youtubeVideo,
     timingMethod: lrcSong.timingMethod ?? (lrcSong.timestampType === 'word' ? 'lrc-word' : 'lrc-line'),
     alignmentStatus: 'aligned',
-    discoveryState: 'WORD_TIMING',
+    discoveryState: lrcSong.timestampType === 'word' ? 'WORD_TIMING' : 'LINE_TIMING',
     durationSec,
   }
 
@@ -289,7 +289,7 @@ export async function applyLrcToActiveSource(
   lyricSynchronizer.attach(source, finalSong, {
     timingMethod: finalSong.timingMethod,
     alignmentStatus: 'aligned',
-    discoveryState: 'WORD_TIMING',
+    discoveryState: finalSong.discoveryState,
     alignmentMessage: options?.alignmentMessage,
     failedWordCount: finalSong.failedWordCount ?? 0,
   })

@@ -14,15 +14,20 @@ export function SheetFrame({
 }) {
   const titleId = useId()
   const panelRef = useRef<HTMLElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
-    panelRef.current?.focus()
+    const panel = panelRef.current
+    if (panel && !panel.contains(document.activeElement)) {
+      panel.focus({ preventScroll: true })
+    }
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') onCloseRef.current()
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [onClose])
+  }, [])
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center md:justify-end">
@@ -33,7 +38,7 @@ export function SheetFrame({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative flex max-h-[88dvh] w-full flex-col overflow-y-auto rounded-t-3xl border-t border-star-glow/15 bg-deep-navy/95 p-6 text-stellar-white shadow-2xl outline-none md:h-full md:max-h-none md:w-[440px] md:rounded-none md:border-t-0 md:border-l"
+        className="relative flex max-h-[88dvh] w-full flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t border-star-glow/15 bg-[#060c1f]/98 p-6 text-stellar-white shadow-2xl outline-none backdrop-blur-xl md:h-full md:max-h-none md:w-[440px] md:rounded-none md:border-t-0 md:border-l"
       >
         <header className="mb-6 flex items-center justify-between gap-4">
           <h2 id={titleId} className="font-heading text-3xl font-normal tracking-tight">

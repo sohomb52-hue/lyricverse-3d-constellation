@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FileText, Link2, PlaySquare, Search, Sparkles, Trash2, Upload } from 'lucide-react'
 import { DEMO_SONGS } from '@/lib/lyricverse/demo-song'
 import {
@@ -13,6 +13,7 @@ import {
   updateActiveSongTimings,
 } from '@/lib/lyricverse/session'
 import { updateUi, usePlaybackState, useSynchronizerSnapshot, useUiState } from '@/lib/lyricverse/state'
+import { parseYouTubeUrl } from '@/lib/lyricverse/youtube-url'
 import { automaticLyricAlignmentEngine } from '@/src/engines/lyrics/AutomaticLyricAlignmentEngine'
 import { buildSongFromTimedWords, parsePlainLyrics } from '@/src/engines/lyrics/InternalLyricAlignmentEngine'
 import { LrcParseError, parseLrc } from '@/src/engines/lyrics/LyricParser'
@@ -37,14 +38,41 @@ interface LocalSavedConstellation {
   savedAt: string
 }
 
+interface SheetDraftState {
+  youtubeUrl: string
+  title: string
+  artist: string
+  lrcText: string
+  lrcFileName: string | null
+  lrcSource: 'user' | 'auto' | null
+  ytDiscovery: YouTubeDiscoveryResult | null
+  lrcCandidates: LyricMatchCandidate[]
+}
+
 const LOCAL_SAVED_KEY = 'lyricverse:saved-constellations-v2'
 
+/** Preserves user-entered URL and LRC lyrics across sheet close/reopen or playback actions. */
+const sessionDraft: SheetDraftState = {
+  youtubeUrl: '',
+  title: '',
+  artist: '',
+  lrcText: '',
+  lrcFileName: null,
+  lrcSource: null,
+  ytDiscovery: null,
+  lrcCandidates: [],
+}
+
 const PRIMARY_BUTTON =
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-stellar-white px-5 py-2.5 text-sm font-medium text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-50'
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-stellar-white px-5 py-2.5 text-sm font-medium text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:cursor-not-allowed disabled:opacity-45'
 const SECONDARY_BUTTON =
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border border-star-glow/30 px-4 py-2 text-xs font-medium text-stellar-white transition hover:border-star-glow hover:bg-star-glow/10 focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-50'
-const FIELD =
-  'w-full rounded-xl border border-star-glow/20 bg-void-black/60 px-3 py-2.5 text-sm text-stellar-white placeholder:text-stellar-white/35 focus-visible:outline-2 focus-visible:outline-star-glow'
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border border-star-glow/30 px-4 py-2 text-xs font-medium text-stellar-white transition hover:border-star-glow hover:bg-star-glow/10 focus-visible:outline-2 focus-visible:outline-star-glow disabled:cursor-not-allowed disabled:opacity-45'
+const FIELD_BASE =
+  'box-border w-full rounded-xl border bg-void-black/75 px-3.5 py-2.5 text-sm text-stellar-white caret-star-glow placeholder:text-stellar-white/35 transition-[border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50'
+const FIELD_VALID =
+  `${FIELD_BASE} border-star-glow/25 hover:border-star-glow/50 focus-visible:border-star-glow focus-visible:ring-star-glow/40`
+const FIELD_ERROR =
+  `${FIELD_BASE} border-red-400/70 hover:border-red-400 focus-visible:border-red-400 focus-visible:ring-red-400/40`
 
 export function MediaSheet() {
   const ui = useUiState()
@@ -57,25 +85,24 @@ function MediaSheetPanel() {
   const snap = useSynchronizerSnapshot()
   const { youtubeAccessToken, youtubeAuthBusy, connectYouTubeCaptions, clearYouTubeAccess } = useAuth()
 
-  // YouTube link discovery state
-  const [youtubeUrl, setYoutubeUrl] = useState('')
+  // YouTube + LRC state hydrated from sessionDraft so closing/reopening never wipes typed text
+  const [youtubeUrl, setYoutubeUrl] = useState(() => sessionDraft.youtubeUrl)
   const [ytPending, setYtPending] = useState(false)
   const [ytError, setYtError] = useState<string | null>(null)
-  const [ytDiscovery, setYtDiscovery] = useState<YouTubeDiscoveryResult | null>(null)
+  const [ytDiscovery, setYtDiscovery] = useState<YouTubeDiscoveryResult | null>(() => sessionDraft.ytDiscovery)
 
-  // Audio + LRC state
   const [selectedFile, setSelectedFile] = useState<File | null>(() => getLastLocalAudioFile())
   const [audioDurationSec, setAudioDurationSec] = useState<number | null>(null)
-  const [title, setTitle] = useState('')
-  const [artist, setArtist] = useState('')
-  const [lrcText, setLrcText] = useState('')
-  const [lrcFileName, setLrcFileName] = useState<string | null>(null)
+  const [title, setTitle] = useState(() => sessionDraft.title)
+  const [artist, setArtist] = useState(() => sessionDraft.artist)
+  const [lrcText, setLrcText] = useState(() => sessionDraft.lrcText)
+  const [lrcFileName, setLrcFileName] = useState<string | null>(() => sessionDraft.lrcFileName)
+  const [lrcSource, setLrcSource] = useState<'user' | 'auto' | null>(() => sessionDraft.lrcSource)
   const [lrcSearching, setLrcSearching] = useState(false)
-  const [lrcCandidates, setLrcCandidates] = useState<LyricMatchCandidate[]>([])
+  const [lrcCandidates, setLrcCandidates] = useState<LyricMatchCandidate[]>(() => sessionDraft.lrcCandidates)
   const [statusNote, setStatusNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // Optional collapsible Manual Timing fallback only when no .lrc exists
   const [showManualFallback, setShowManualFallback] = useState(false)
   const [manualWords, setManualWords] = useState<WordTimingEntry[]>([])
   const [savedTracks, setSavedTracks] = useState<LocalSavedConstellation[]>(() => readLocalTracks())
@@ -89,7 +116,21 @@ function MediaSheetPanel() {
   const artistId = useId()
   const lrcTextId = useId()
 
-  const close = () => void updateUi({ sheetOpen: false })
+  const close = useCallback(() => {
+    void updateUi({ sheetOpen: false })
+  }, [])
+
+  // Sync draft ref quietly without affecting inputs
+  useEffect(() => {
+    sessionDraft.youtubeUrl = youtubeUrl
+    sessionDraft.title = title
+    sessionDraft.artist = artist
+    sessionDraft.lrcText = lrcText
+    sessionDraft.lrcFileName = lrcFileName
+    sessionDraft.lrcSource = lrcSource
+    sessionDraft.ytDiscovery = ytDiscovery
+    sessionDraft.lrcCandidates = lrcCandidates
+  }, [youtubeUrl, title, artist, lrcText, lrcFileName, lrcSource, ytDiscovery, lrcCandidates])
 
   // Probe audio duration automatically when a local audio file is chosen
   useEffect(() => {
@@ -116,7 +157,13 @@ function MediaSheetPanel() {
     }
   }, [selectedFile])
 
-  // Live LRC preview & validation
+  // Live non-destructive YouTube URL validation
+  const urlValidation = useMemo(() => {
+    if (!youtubeUrl.trim()) return null
+    return parseYouTubeUrl(youtubeUrl)
+  }, [youtubeUrl])
+
+  // Live LRC preview & validation (never alters user text)
   const lrcPreview = useMemo(() => {
     const trimmed = lrcText.trim()
     if (!trimmed) return { song: null, error: null as string | null }
@@ -139,7 +186,8 @@ function MediaSheetPanel() {
   // Sync manual fallback words only when user explicitly expands it
   useEffect(() => {
     if (!showManualFallback) return
-    const parsed = parsePlainLyrics(lrcText.replace(/\[\d{1,3}:\d{2}(?:[.,:]\d{1,3})?\]|<\d{1,3}:\d{2}(?:[.,:]\d{1,3})?>/g, ''))
+    const stripped = lrcText.replace(/\[\d{1,3}:\d{2}(?:[.,:]\d{1,3})?\]|<\d{1,3}:\d{2}(?:[.,:]\d{1,3})?>/g, '')
+    const parsed = parsePlainLyrics(stripped)
     setManualWords((prev) => {
       if (parsed.length === 0) return []
       return parsed.map((entry, idx) => {
@@ -159,6 +207,9 @@ function MediaSheetPanel() {
 
   async function handleYouTubeSubmit(tokenOverride?: string | null) {
     setYtError(null)
+    setError(null)
+    setStatusNote(null)
+
     const validation = youtubeLyricDiscoveryEngine.validateUrl(youtubeUrl)
     if (!validation.valid) {
       setYtError(validation.error ?? 'Enter a supported YouTube URL.')
@@ -177,6 +228,16 @@ function MediaSheetPanel() {
       return
     }
 
+    const isSwitchingVideos = Boolean(
+      ytDiscovery?.video?.videoId && ytDiscovery.video.videoId !== discovery.video.videoId,
+    )
+    if (isSwitchingVideos && lrcSource === 'auto') {
+      setLrcText('')
+      setLrcFileName(null)
+      setLrcSource(null)
+      setLrcCandidates([])
+    }
+
     setYtDiscovery(discovery)
     if (discovery.video.title) setTitle(discovery.video.title)
     if (discovery.video.artist || discovery.video.channelTitle) {
@@ -185,6 +246,56 @@ function MediaSheetPanel() {
 
     if (!discovery.video.embeddable && discovery.video.availabilityError) {
       setYtError(discovery.video.availabilityError.message)
+      return
+    }
+
+    const userHasLrcText = lrcText.trim().length > 0 && !(isSwitchingVideos && lrcSource === 'auto')
+    let customLrcSong = null
+    if (userHasLrcText) {
+      try {
+        customLrcSong = parseLrc(lrcText, {
+          id: `yt-${discovery.video.videoId}`,
+          title:
+            (lrcPreview.song?.title && lrcPreview.song.title !== 'Untitled track'
+              ? lrcPreview.song.title
+              : '') ||
+            title.trim() ||
+            discovery.video.title,
+          artist:
+            lrcPreview.song?.artist ||
+            artist.trim() ||
+            discovery.video.artist ||
+            discovery.video.channelTitle,
+          durationSec: discovery.video.durationSec,
+          origin: 'youtube',
+        })
+      } catch (err) {
+        setError(err instanceof LrcParseError ? err.message : 'Invalid LRC lyrics.')
+      }
+    }
+
+    // Priority:
+    // 1. User's pasted/uploaded valid LRC (preserved intact and attached directly to the YouTube video)
+    // 2. Otherwise clean fresh discovery for this video (never carrying over lyrics from a previous video)
+    if (customLrcSong) {
+      const timingMethod: TimingMethod = customLrcSong.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
+      const discoveryState = customLrcSong.timestampType === 'word' ? 'WORD_TIMING' : 'LINE_TIMING'
+      const res = await attachYouTubeVideo({
+        video: discovery.video,
+        song: customLrcSong,
+        timingMethod,
+        alignmentStatus: 'aligned',
+        discoveryState,
+        alignmentMessage:
+          timingMethod === 'lrc-word'
+            ? `YouTube + Enhanced LRC (${customLrcSong.words.length} timed words)`
+            : `YouTube + Synced LRC (${customLrcSong.lines.length} lines · approximate word cadence)`,
+        autoPlay: true,
+        closeSheet: true,
+      })
+      if (res.error) {
+        setYtError(res.error)
+      }
       return
     }
 
@@ -197,7 +308,7 @@ function MediaSheetPanel() {
       discoveryState: aligned.discoveryState,
       alignmentMessage: aligned.alignmentMessage,
       autoPlay: true,
-      closeSheet: aligned.discoveryState !== 'NO_TRANSCRIPT',
+      closeSheet: aligned.discoveryState !== 'NO_TRANSCRIPT' && !userHasLrcText,
     })
 
     if (res.error) {
@@ -205,8 +316,8 @@ function MediaSheetPanel() {
       return
     }
 
-    // Automatically search timed LRC for the YouTube video to provide high-precision word/line sync instantly
-    if (discovery.video.title) {
+    // Only auto-search external timed LRC if the user left the LRC box completely empty
+    if (!userHasLrcText && aligned.discoveryState === 'NO_TRANSCRIPT' && discovery.video.title) {
       try {
         const searchRes = await searchTimedLyrics({
           title: discovery.video.title,
@@ -216,18 +327,24 @@ function MediaSheetPanel() {
         if (searchRes.candidates.length > 0) {
           setLrcCandidates(searchRes.candidates)
           const best = searchRes.candidates[0]
-          if (best && best.matchScore >= 0.70) {
+          if (best && best.matchScore >= 0.72) {
             setLrcText(best.rawSyncedLyrics)
             setLrcFileName(null)
+            setLrcSource('auto')
             const acquired = selectMatchedCandidate(best)
             if (acquired.track) {
               const engineSong = toEngineSong(acquired.track, { origin: 'youtube' })
               const timingMethod: TimingMethod = acquired.track.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
               await applyLrcToActiveSource(engineSong, {
                 closeSheet: true,
-                alignmentMessage: `YouTube + ${timingMethod === 'lrc-word' ? 'Enhanced LRC' : 'Synced LRC'} (${engineSong.words.length} words)`,
+                alignmentMessage:
+                  timingMethod === 'lrc-word'
+                    ? `YouTube + Enhanced LRC (${engineSong.words.length} timed words)`
+                    : `YouTube + Synced LRC (${engineSong.lines.length} lines · approximate word cadence)`,
               })
             }
+          } else {
+            setStatusNote('YouTube video loaded. Paste LRC lyrics above or choose an LRC match below.')
           }
         }
       } catch {
@@ -244,7 +361,7 @@ function MediaSheetPanel() {
     const qDuration = customDuration ?? audioDurationSec ?? playback.duration
 
     if (!qTitle) {
-      setError('Enter a track title (or upload an audio file) before searching for LRC.')
+      setError('Enter a track title (or load a YouTube video / audio file) before searching for LRC.')
       return
     }
 
@@ -258,7 +375,7 @@ function MediaSheetPanel() {
 
     if (res.candidates.length === 0) {
       setLrcCandidates([])
-      setError(res.error || 'No synced LRC found for that title. You can upload or paste an .lrc file below.')
+      setError(res.error || 'No synced LRC found for that title. Upload or paste an .lrc file below.')
       return
     }
 
@@ -274,6 +391,7 @@ function MediaSheetPanel() {
     setError(null)
     setLrcText(candidate.rawSyncedLyrics)
     setLrcFileName(null)
+    setLrcSource('user')
     if (candidate.title) setTitle(candidate.title)
     if (candidate.artist) setArtist(candidate.artist)
     const checked = selectMatchedCandidate(candidate)
@@ -290,6 +408,7 @@ function MediaSheetPanel() {
       const content = await file.text()
       setLrcText(content)
       setLrcFileName(file.name)
+      setLrcSource('user')
       const parsed = parseLrc(content, {
         id: `lrc-${file.name}`,
         title: title.trim() || file.name.replace(/\.[^.]+$/, ''),
@@ -303,19 +422,20 @@ function MediaSheetPanel() {
         setArtist(parsed.artist)
       }
       setStatusNote(
-        `Loaded "${file.name}" · ${parsed.timestampType === 'word' ? 'Enhanced LRC' : 'Synced LRC'} (${parsed.words.length} word stars across ${parsed.lines.length} lines).`,
+        `Loaded "${file.name}" · ${parsed.timestampType === 'word' ? 'Enhanced LRC (exact word timing)' : 'Synced LRC (approximate word cadence)'} · ${parsed.words.length} word stars across ${parsed.lines.length} lines.`,
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not read that LRC file.')
     }
   }
 
-  async function handleLaunchLrc() {
+  async function handleLaunchYouTubeAndLrc() {
     setError(null)
+    setYtError(null)
     setStatusNote(null)
 
     if (!lrcText.trim()) {
-      setError('Upload or paste .lrc lyrics (or click Find Timed LRC) first.')
+      setError('Paste or upload LRC lyrics with [mm:ss.xx] timestamps first.')
       return
     }
 
@@ -326,7 +446,7 @@ function MediaSheetPanel() {
         title: title.trim() || selectedFile?.name.replace(/\.[^.]+$/, '') || playback.title || 'Untitled track',
         artist: artist.trim(),
         durationSec: audioDurationSec ?? playback.duration,
-        origin: selectedFile ? 'audio' : playback.kind === 'youtube' ? 'youtube' : 'lrc',
+        origin: selectedFile ? 'audio' : youtubeUrl.trim() || playback.kind === 'youtube' ? 'youtube' : 'lrc',
       })
     } catch (err) {
       setError(err instanceof LrcParseError ? err.message : 'Invalid LRC format.')
@@ -336,10 +456,33 @@ function MediaSheetPanel() {
     const timingMethod: TimingMethod = parsedSong.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
     const alignmentMessage =
       timingMethod === 'lrc-word'
-        ? `Enhanced LRC · ${parsedSong.words.length} word timestamps.`
-        : `Synced LRC · ${parsedSong.lines.length} timed lines · ${parsedSong.words.length} words.`
+        ? `Enhanced LRC · ${parsedSong.words.length} exact word timestamps.`
+        : `Synced LRC · ${parsedSong.lines.length} timed lines · ${parsedSong.words.length} words (approximate line pacing).`
 
-    if (selectedFile) {
+    // If a YouTube URL is entered and not yet loaded (or changed), load YouTube + attach LRC in one flow
+    const trimmedYt = youtubeUrl.trim()
+    const parsedYt = trimmedYt ? parseYouTubeUrl(trimmedYt) : null
+    if (trimmedYt && (!parsedYt || !parsedYt.valid)) {
+      setYtError(parsedYt?.error ?? 'Enter a valid YouTube URL.')
+      return
+    }
+
+    const activeYtId = snap.youtubeVideo?.videoId
+    if (parsedYt?.valid && parsedYt.videoId && (playback.kind !== 'youtube' || activeYtId !== parsedYt.videoId)) {
+      await handleYouTubeSubmit()
+      return
+    }
+
+    if (playback.kind === 'youtube' || playback.kind === 'audio' || playback.kind === 'demo') {
+      const applied = await applyLrcToActiveSource(parsedSong, {
+        closeSheet: true,
+        alignmentMessage,
+      })
+      if (!applied) {
+        setError('Load a YouTube video or choose an audio file first.')
+        return
+      }
+    } else if (selectedFile) {
       const attached = await attachAudioWithSong({
         file: selectedFile,
         song: parsedSong,
@@ -353,17 +496,64 @@ function MediaSheetPanel() {
         setError(attached.error)
         return
       }
-    } else if (playback.kind === 'youtube' || playback.kind === 'audio' || playback.kind === 'demo') {
-      const applied = await applyLrcToActiveSource(parsedSong, {
-        closeSheet: true,
-        alignmentMessage,
-      })
-      if (!applied) {
-        setError('Upload an audio file or load a YouTube video first.')
-        return
-      }
     } else {
-      setError('Upload an audio file or load a YouTube video first to play your LRC constellation.')
+      setError('Paste a YouTube video URL or choose an audio file to play your LRC constellation.')
+      return
+    }
+
+    saveTrackLocally({
+      id: parsedSong.id,
+      title: parsedSong.title,
+      artist: parsedSong.artist,
+      lrcText,
+      timingMethod,
+      savedAt: new Date().toISOString(),
+    })
+    setSavedTracks(readLocalTracks())
+  }
+
+  async function handleLaunchLocalAudio() {
+    setError(null)
+    setStatusNote(null)
+    if (!selectedFile) {
+      setError('Choose an audio file first.')
+      return
+    }
+    if (!lrcText.trim()) {
+      setError('Paste or upload LRC lyrics above first.')
+      return
+    }
+    let parsedSong
+    try {
+      parsedSong = parseLrc(lrcText, {
+        id: `lrc-${selectedFile.name}-${selectedFile.size}`,
+        title: title.trim() || selectedFile.name.replace(/\.[^.]+$/, ''),
+        artist: artist.trim(),
+        durationSec: audioDurationSec,
+        origin: 'audio',
+      })
+    } catch (err) {
+      setError(err instanceof LrcParseError ? err.message : 'Invalid LRC format.')
+      return
+    }
+
+    const timingMethod: TimingMethod = parsedSong.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
+    const alignmentMessage =
+      timingMethod === 'lrc-word'
+        ? `Enhanced LRC · ${parsedSong.words.length} exact word timestamps.`
+        : `Synced LRC · ${parsedSong.lines.length} timed lines · ${parsedSong.words.length} words (approximate line pacing).`
+
+    const attached = await attachAudioWithSong({
+      file: selectedFile,
+      song: parsedSong,
+      timingMethod,
+      alignmentStatus: 'aligned',
+      alignmentMessage,
+      autoPlay: true,
+      closeSheet: true,
+    })
+    if (attached.error) {
+      setError(attached.error)
       return
     }
 
@@ -507,7 +697,7 @@ function MediaSheetPanel() {
       }
     }
 
-    setStatusNote(`Loaded LRC for "${item.title}". Upload the audio file or load a YouTube video to play.`)
+    setStatusNote(`Loaded LRC for "${item.title}". Load a YouTube video or audio file to play.`)
   }
 
   function handleDeleteSaved(id: string) {
@@ -515,6 +705,9 @@ function MediaSheetPanel() {
     writeLocalTracks(next)
     setSavedTracks(next)
   }
+
+  const ytFieldInvalid = Boolean(ytError || (urlValidation && !urlValidation.valid))
+  const lrcFieldInvalid = Boolean(error || (lrcText.trim() && lrcPreview.error))
 
   return (
     <SheetFrame title="Music Sources & LRC Sync" onClose={close}>
@@ -552,54 +745,105 @@ function MediaSheetPanel() {
           </div>
         )}
 
-        {/* 1. AUDIO FILE + .LRC SYNC */}
-        <section ref={lrcSectionRef} aria-labelledby="lrc-sync-heading" className="flex flex-col gap-4">
-          <h3 id="lrc-sync-heading" className="flex items-center gap-2 font-heading text-xl font-normal tracking-tight">
-            <FileText className="size-5 text-star-glow" aria-hidden="true" />
-            <span>Audio &amp; Synced LRC Lyrics</span>
-          </h3>
-          <p className="text-sm leading-relaxed text-stellar-white/70">
-            Upload your audio file and load an <code className="text-star-glow">.lrc</code> file, paste LRC lyrics, or auto-find timed LRC lyrics by song title.
-          </p>
+        {/* 1. PRIMARY YOUTUBE + LRC WORKFLOW */}
+        <section ref={lrcSectionRef} aria-labelledby="youtube-lrc-heading" className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="youtube-lrc-heading" className="flex items-center gap-2 font-heading text-xl font-normal tracking-tight">
+              <PlaySquare className="size-5 text-star-glow" aria-hidden="true" />
+              <span>YouTube + LRC Lyrics</span>
+            </h3>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={audioFileId} className="text-sm text-stellar-white/80">
-              1. Audio file (MP3, WAV, OGG, M4A, FLAC)
-            </label>
-            <label
-              htmlFor={audioFileId}
-              className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-star-glow/30 bg-void-black/50 px-3.5 py-3 text-sm text-stellar-white/80 transition hover:border-star-glow"
-            >
-              <span className="truncate">
-                {selectedFile
-                  ? `${selectedFile.name}${audioDurationSec ? ` (${formatDuration(audioDurationSec)})` : ''}`
-                  : 'Choose an audio file...'}
-              </span>
-              <Upload className="size-4 shrink-0 text-star-glow" aria-hidden="true" />
-              <input
-                id={audioFileId}
-                type="file"
-                accept="audio/*"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null
-                  setSelectedFile(file)
-                  setError(null)
-                  if (file) {
-                    const baseName = file.name.replace(/\.[^.]+$/, '')
-                    const dashIdx = baseName.indexOf(' - ')
-                    if (dashIdx > 0 && !artist.trim() && !title.trim()) {
-                      setArtist(baseName.slice(0, dashIdx).trim())
-                      setTitle(baseName.slice(dashIdx + 3).trim())
-                    } else if (!title.trim()) {
-                      setTitle(baseName)
-                    }
+            {youtubeAccessToken ? (
+              <button type="button" onClick={clearYouTubeAccess} className={SECONDARY_BUTTON}>
+                <span>YouTube Connected</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={youtubeAuthBusy}
+                onClick={async () => {
+                  const token = await connectYouTubeCaptions()
+                  if (token && youtubeUrl.trim()) {
+                    await handleYouTubeSubmit(token)
                   }
                 }}
-              />
-            </label>
+                className={SECONDARY_BUTTON}
+              >
+                <span>{youtubeAuthBusy ? 'Connecting...' : 'Connect Captions'}</span>
+              </button>
+            )}
           </div>
 
+          <p className="text-sm leading-relaxed text-stellar-white/70">
+            Paste a YouTube music video URL and provide <code className="text-star-glow">.lrc</code> lyrics below. Each word becomes a star synced to the YouTube player.
+          </p>
+
+          {/* YouTube URL Input */}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleYouTubeSubmit()
+            }}
+            className="flex flex-col gap-1.5"
+          >
+            <label htmlFor={ytInputId} className="text-sm font-medium text-stellar-white/85">
+              1. YouTube Video URL
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                id={ytInputId}
+                type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={youtubeUrl}
+                aria-invalid={ytFieldInvalid}
+                onChange={(event) => {
+                  setYoutubeUrl(event.target.value)
+                  setYtError(null)
+                }}
+                placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
+                className={`${ytFieldInvalid ? FIELD_ERROR : FIELD_VALID} flex-1`}
+              />
+              <button type="submit" disabled={ytPending} className={PRIMARY_BUTTON}>
+                <Link2 className="size-4" aria-hidden="true" />
+                <span>{ytPending ? 'Loading...' : lrcPreview.song ? 'Play YouTube + LRC' : 'Load Video'}</span>
+              </button>
+            </div>
+            <div className="min-h-5">
+              {ytError ? (
+                <p role="alert" className="text-xs text-red-300">
+                  {ytError}
+                </p>
+              ) : urlValidation && !urlValidation.valid ? (
+                <p className="text-xs text-amber-200/90">{urlValidation.error}</p>
+              ) : (
+                <p className="text-xs text-stellar-white/45">Supports youtube.com/watch?v=, youtu.be/, and youtube.com/embed/</p>
+              )}
+            </div>
+          </form>
+
+          {ytDiscovery?.video && (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-star-glow/20 bg-void-black/50 p-3.5">
+              <div className="flex items-center gap-3">
+                <img
+                  src={ytDiscovery.video.thumbnailUrl}
+                  alt={ytDiscovery.video.title}
+                  className="h-14 w-24 shrink-0 rounded-lg object-cover ring-1 ring-white/15"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-stellar-white">{ytDiscovery.video.title}</p>
+                  <p className="truncate text-xs text-stellar-white/60">
+                    {ytDiscovery.video.channelTitle || ytDiscovery.video.artist}
+                    {ytDiscovery.video.durationSec ? ` · ${formatDuration(ytDiscovery.video.durationSec)}` : ''}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Track Metadata */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor={titleId} className="text-sm text-stellar-white/80">
@@ -612,7 +856,7 @@ function MediaSheetPanel() {
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder="e.g. Blinding Lights"
-                className={FIELD}
+                className={FIELD_VALID}
               />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -626,11 +870,12 @@ function MediaSheetPanel() {
                 value={artist}
                 onChange={(event) => setArtist(event.target.value)}
                 placeholder="e.g. The Weeknd"
-                className={FIELD}
+                className={FIELD_VALID}
               />
             </div>
           </div>
 
+          {/* LRC Upload + Auto-Search Actions */}
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor={lrcFileId} className={`${SECONDARY_BUTTON} cursor-pointer`}>
               <Upload className="size-3.5" aria-hidden="true" />
@@ -656,7 +901,7 @@ function MediaSheetPanel() {
           </div>
 
           {lrcCandidates.length > 0 && (
-            <div className="flex max-h-44 flex-col gap-1.5 overflow-y-auto rounded-xl border border-star-glow/20 bg-void-black/50 p-2.5">
+            <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto rounded-xl border border-star-glow/20 bg-void-black/50 p-2.5">
               {lrcCandidates.map((cand) => (
                 <div
                   key={cand.candidateId}
@@ -667,7 +912,7 @@ function MediaSheetPanel() {
                       {cand.title} {cand.artist ? `· ${cand.artist}` : ''}
                     </p>
                     <p className="truncate text-[11px] text-stellar-white/60 tabular-nums">
-                      {`${cand.timestampType === 'word' ? 'Enhanced (Word-timed)' : 'Line-timed LRC'} · ${formatDuration(cand.duration)} · Match ${Math.round(cand.matchScore * 100)}%`}
+                      {`${cand.timestampType === 'word' ? 'Enhanced (Word-timed)' : 'Line-timed LRC (Approx cadence)'} · ${formatDuration(cand.duration)} · Match ${Math.round(cand.matchScore * 100)}%`}
                     </p>
                   </div>
                   <button
@@ -682,58 +927,117 @@ function MediaSheetPanel() {
             </div>
           )}
 
+          {/* LRC Multiline Textarea */}
           <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor={lrcTextId} className="text-sm text-stellar-white/80">
-                2. Paste or review .lrc lyrics
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor={lrcTextId} className="text-sm font-medium text-stellar-white/85">
+                2. Paste or edit .lrc lyrics
               </label>
-              <span className="text-xs text-star-glow/85 tabular-nums">
+              <span className="text-xs text-star-glow/90 tabular-nums">
                 {lrcPreview.song
-                  ? `${lrcPreview.song.timestampType === 'word' ? 'Enhanced LRC' : 'Timed LRC'} · ${lrcPreview.song.words.length} words · ${lrcPreview.song.lines.length} lines`
+                  ? `${lrcPreview.song.timestampType === 'word' ? 'Exact Word LRC' : 'Line LRC (Approx pacing)'} · ${lrcPreview.song.words.length} words · ${lrcPreview.song.lines.length} lines`
                   : lrcText.trim()
-                    ? 'Awaiting [mm:ss.xx] LRC tags'
-                    : 'Supports [mm:ss.xx] & <mm:ss.xx>'}
+                    ? 'Invalid or missing LRC timestamps'
+                    : 'Supports [mm:ss.xx], [ti:], [ar:], [al:], [by:], [offset:]'}
               </span>
             </div>
             <textarea
               id={lrcTextId}
               rows={6}
+              spellCheck={false}
               value={lrcText}
+              aria-invalid={lrcFieldInvalid}
               onChange={(event) => {
                 setLrcText(event.target.value)
+                setLrcSource('user')
                 setError(null)
               }}
               placeholder={
-                '[00:12.40] Somewhere over the rainbow\n[00:16.80] Way up high\n[00:21.15] There is a land that I heard of'
+                '[ti:LYRICVERSE TEST]\n[ar:Demo Artist]\n[00:00.00]Across the silent universe\n[00:04.00]we find our way home\n[00:08.00]tonight'
               }
-              className={`${FIELD} font-mono text-xs leading-relaxed`}
+              className={`${lrcFieldInvalid ? FIELD_ERROR : FIELD_VALID} min-h-[164px] max-h-[340px] resize-y overflow-y-auto font-mono text-xs leading-relaxed`}
             />
-            {lrcPreview.error && lrcText.trim() && (
-              <p className="text-xs text-amber-200/85">{lrcPreview.error}</p>
-            )}
+            <div className="min-h-5">
+              {error ? (
+                <p role="alert" className="text-xs text-red-300">
+                  {error}
+                </p>
+              ) : lrcPreview.error && lrcText.trim() ? (
+                <p role="status" className="text-xs text-amber-200/90">
+                  {lrcPreview.error}
+                </p>
+              ) : statusNote ? (
+                <p className="text-xs text-star-glow">{statusNote}</p>
+              ) : null}
+            </div>
           </div>
 
           <button
             type="button"
-            disabled={!lrcPreview.song || (!selectedFile && !playback.kind)}
-            onClick={() => void handleLaunchLrc()}
+            disabled={!lrcPreview.song || (!youtubeUrl.trim() && !selectedFile && !playback.kind)}
+            onClick={() => void handleLaunchYouTubeAndLrc()}
             className={PRIMARY_BUTTON}
           >
             <Sparkles className="size-4" aria-hidden="true" />
             <span>
-              {selectedFile
-                ? 'Play Audio & LRC Constellation'
-                : playback.kind === 'youtube'
-                  ? 'Sync LRC to Active YouTube Video'
-                  : 'Play LRC Constellation'}
+              {youtubeUrl.trim() || playback.kind === 'youtube'
+                ? 'Sync LRC to YouTube Video'
+                : selectedFile
+                  ? 'Play Audio & LRC Constellation'
+                  : 'Apply LRC Constellation'}
             </span>
           </button>
+        </section>
 
-          {statusNote && <p className="text-xs text-star-glow">{statusNote}</p>}
-          {error && (
-            <p role="alert" className="text-sm text-red-300">
-              {error}
-            </p>
+        {/* 2. LOCAL AUDIO FILE OPTION */}
+        <section aria-labelledby="audio-file-heading" className="flex flex-col gap-3.5 border-t border-white/10 pt-6">
+          <h3 id="audio-file-heading" className="flex items-center gap-2 font-heading text-xl font-normal tracking-tight">
+            <FileText className="size-5 text-star-glow" aria-hidden="true" />
+            <span>Or Use Local Audio File</span>
+          </h3>
+          <label
+            htmlFor={audioFileId}
+            className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-star-glow/30 bg-void-black/50 px-3.5 py-3 text-sm text-stellar-white/80 transition hover:border-star-glow"
+          >
+            <span className="truncate">
+              {selectedFile
+                ? `${selectedFile.name}${audioDurationSec ? ` (${formatDuration(audioDurationSec)})` : ''}`
+                : 'Choose MP3, WAV, OGG, M4A, or FLAC...'}
+            </span>
+            <Upload className="size-4 shrink-0 text-star-glow" aria-hidden="true" />
+            <input
+              id={audioFileId}
+              type="file"
+              accept="audio/*"
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null
+                setSelectedFile(file)
+                setError(null)
+                if (file) {
+                  const baseName = file.name.replace(/\.[^.]+$/, '')
+                  const dashIdx = baseName.indexOf(' - ')
+                  if (dashIdx > 0 && !artist.trim() && !title.trim()) {
+                    setArtist(baseName.slice(0, dashIdx).trim())
+                    setTitle(baseName.slice(dashIdx + 3).trim())
+                  } else if (!title.trim()) {
+                    setTitle(baseName)
+                  }
+                }
+              }}
+            />
+          </label>
+
+          {selectedFile && (
+            <button
+              type="button"
+              disabled={!lrcPreview.song}
+              onClick={() => void handleLaunchLocalAudio()}
+              className={SECONDARY_BUTTON}
+            >
+              <Sparkles className="size-3.5" aria-hidden="true" />
+              <span>Play Selected Audio + LRC</span>
+            </button>
           )}
 
           {/* Optional collapsible manual timing fallback */}
@@ -758,116 +1062,6 @@ function MediaSheetPanel() {
               </div>
             )}
           </div>
-        </section>
-
-        {/* 2. YOUTUBE LINK INTEGRATION */}
-        <section aria-labelledby="youtube-heading" className="flex flex-col gap-3.5 border-t border-white/10 pt-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="youtube-heading" className="flex items-center gap-2 font-heading text-xl font-normal tracking-tight">
-              <PlaySquare className="size-5 text-star-glow" aria-hidden="true" />
-              <span>YouTube Music Video Link</span>
-            </h3>
-
-            {youtubeAccessToken ? (
-              <button
-                type="button"
-                onClick={clearYouTubeAccess}
-                className={SECONDARY_BUTTON}
-              >
-                <span>YouTube Connected</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={youtubeAuthBusy}
-                onClick={async () => {
-                  const token = await connectYouTubeCaptions()
-                  if (token && youtubeUrl.trim()) {
-                    await handleYouTubeSubmit(token)
-                  }
-                }}
-                className={SECONDARY_BUTTON}
-              >
-                <span>{youtubeAuthBusy ? 'Connecting...' : 'Connect Owned Captions'}</span>
-              </button>
-            )}
-          </div>
-
-          <p className="text-sm leading-relaxed text-stellar-white/70">
-            Paste a YouTube music video URL to play through the official embedded player. If captions are unavailable, click Find Timed LRC to sync lyrics onto the video.
-          </p>
-
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              void handleYouTubeSubmit()
-            }}
-            className="flex flex-col gap-2.5 sm:flex-row"
-          >
-            <label htmlFor={ytInputId} className="sr-only">
-              YouTube video URL
-            </label>
-            <input
-              id={ytInputId}
-              type="url"
-              value={youtubeUrl}
-              onChange={(event) => {
-                setYoutubeUrl(event.target.value)
-                setYtError(null)
-              }}
-              placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
-              className={`${FIELD} flex-1`}
-            />
-            <button type="submit" disabled={ytPending} className={PRIMARY_BUTTON}>
-              <Link2 className="size-4" aria-hidden="true" />
-              <span>{ytPending ? 'Detecting...' : 'Load YouTube'}</span>
-            </button>
-          </form>
-
-          {ytError && (
-            <p role="alert" className="text-sm text-red-300">
-              {ytError}
-            </p>
-          )}
-
-          {ytDiscovery?.video && (
-            <div className="flex flex-col gap-3 rounded-xl border border-star-glow/20 bg-void-black/50 p-3.5">
-              <div className="flex items-center gap-3">
-                <img
-                  src={ytDiscovery.video.thumbnailUrl}
-                  alt={ytDiscovery.video.title}
-                  className="h-14 w-24 shrink-0 rounded-lg object-cover ring-1 ring-white/15"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-stellar-white">{ytDiscovery.video.title}</p>
-                  <p className="truncate text-xs text-stellar-white/60">
-                    {ytDiscovery.video.channelTitle || ytDiscovery.video.artist}
-                    {ytDiscovery.video.durationSec ? ` · ${formatDuration(ytDiscovery.video.durationSec)}` : ''}
-                  </p>
-                </div>
-              </div>
-
-              {ytDiscovery.discoveryState !== 'WORD_TIMING' && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleSearchLrc(
-                        ytDiscovery.video!.title,
-                        ytDiscovery.video!.artist || ytDiscovery.video!.channelTitle,
-                        ytDiscovery.video!.durationSec,
-                      )
-                      lrcSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }}
-                    className={SECONDARY_BUTTON}
-                  >
-                    <Search className="size-3.5" aria-hidden="true" />
-                    <span>Auto-Find LRC for this Video</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
         </section>
 
         {/* 3. BUILT-IN DEMO TIMING */}
@@ -917,9 +1111,7 @@ function MediaSheetPanel() {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-stellar-white">{item.title}</p>
-                    <p className="truncate text-xs text-stellar-white/55">
-                      {item.artist || 'Synced LRC'}
-                    </p>
+                    <p className="truncate text-xs text-stellar-white/55">{item.artist || 'Synced LRC'}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button

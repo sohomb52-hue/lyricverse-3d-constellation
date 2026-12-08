@@ -13,6 +13,8 @@ export interface LyricTrack {
   trackId: string
   title: string
   artist: string
+  album?: string
+  by?: string
   duration: number
   timestampType: 'word' | 'line'
   words: LyricWord[]
@@ -160,7 +162,7 @@ export function toEngineSong(
     timing: track.timestampType === 'word' ? 'authored' : 'estimated',
     timingMethod: track.timestampType === 'word' ? 'lrc-word' : 'lrc-line',
     alignmentStatus: 'aligned',
-    discoveryState: 'WORD_TIMING',
+    discoveryState: track.timestampType === 'word' ? 'WORD_TIMING' : 'LINE_TIMING',
     timestampType: track.timestampType,
     durationSec: track.duration > 0 ? track.duration : null,
     lines,

@@ -28,11 +28,14 @@ function LyricverseShell() {
   const palette = PALETTES[ui.theme]
 
   useEffect(() => {
-    console.log('[LYRICVERSE] LyricverseShell phase state:', {
-      phase: ui.phase,
-      sheetOpen: ui.sheetOpen,
-    })
-  }, [ui.phase, ui.sheetOpen])
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('autostart') === '1') {
+      void updateUi({
+        phase: 'experience',
+        sheetOpen: params.get('sheet') === '1',
+      })
+    }
+  }, [])
 
   return (
     <main className="relative h-dvh w-full overflow-hidden" style={{ backgroundColor: palette.backdrop }}>

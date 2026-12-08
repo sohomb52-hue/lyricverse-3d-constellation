@@ -172,6 +172,8 @@ export async function createYouTubeSource(
   let anchorPerfMs = performance.now()
   let lastRawPlayerTime = 0
   let lastReportedTime = 0
+  let seekTargetTime: number | null = null
+  let seekSettleUntilMs = 0
 
   const playerStatePlaying = YT.PlayerState?.PLAYING ?? 1
   const playerStatePaused = YT.PlayerState?.PAUSED ?? 2
@@ -183,6 +185,16 @@ export async function createYouTubeSource(
     const raw = player.getCurrentTime()
     if (!Number.isFinite(raw) || raw < 0) return anchorPlayerTime
     const now = performance.now()
+    if (seekTargetTime !== null) {
+      if (Math.abs(raw - seekTargetTime) <= 1.2) {
+        seekTargetTime = null
+        seekSettleUntilMs = 0
+      } else if (now < seekSettleUntilMs) {
+        return anchorPlayerTime
+      } else {
+        seekTargetTime = null
+      }
+    }
     // Detect an explicit user seek inside the YouTube iframe itself (> 0.6s jump backward or > 1.5s jump forward)
     const userScrubbedInIframe = raw < lastReportedTime - 0.6 || raw > lastReportedTime + 1.5
     if (userScrubbedInIframe) {
@@ -320,6 +332,8 @@ export async function createYouTubeSource(
     if (!ready || !player || destroyed) return
     const clamped = Math.max(0, duration() !== null ? Math.min(seconds, duration()!) : seconds)
     player.seekTo(clamped, true)
+    seekTargetTime = clamped
+    seekSettleUntilMs = performance.now() + 1200
     lastRawPlayerTime = clamped
     anchorPlayerTime = clamped
     lastReportedTime = clamped

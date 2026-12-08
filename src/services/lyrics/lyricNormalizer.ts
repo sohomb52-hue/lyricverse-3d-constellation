@@ -2,7 +2,7 @@ import type { LyricTrack, LyricWord } from './lyricProvider'
 
 const LINE_STAMP = /\[(\d{1,3}):(\d{1,2})(?:[.,:](\d{1,3}))?\]/g
 const WORD_STAMP = /<(\d{1,3}):(\d{1,2})(?:[.,:](\d{1,3}))?>/g
-const METADATA = /^\[(ti|ar|al|length|offset):([^\]]*)\]$/i
+const METADATA = /^\[(ti|ar|al|by|length|offset):([^\]]*)\]$/i
 const DEFAULT_WORD_SPAN = 0.45
 const DEFAULT_LINE_TAIL = 3.5
 
@@ -136,6 +136,8 @@ export function normalizeLyrics(input: {
 
   let detectedTitle = title
   let detectedArtist = artist
+  let detectedAlbum = ''
+  let detectedBy = ''
   let offsetSec = 0
   const parsedEnhancedWords: LyricWord[] = []
   const parsedLines: { startTime: number; text: string }[] = []
@@ -155,6 +157,8 @@ export function normalizeLyrics(input: {
       const val = meta[2].trim()
       if (key === 'ti' && val && detectedTitle === 'Untitled track') detectedTitle = val
       if (key === 'ar' && val && !detectedArtist) detectedArtist = val
+      if (key === 'al' && val) detectedAlbum = val
+      if (key === 'by' && val) detectedBy = val
       if (key === 'offset') {
         const ms = Number(val)
         if (Number.isFinite(ms)) offsetSec = ms / 1000
@@ -163,7 +167,12 @@ export function normalizeLyrics(input: {
     }
 
     const lineMatches = [...line.matchAll(LINE_STAMP)]
-    if (lineMatches.length === 0) continue
+    if (lineMatches.length === 0) {
+      if (/^\[[^\]]+\]/.test(line)) {
+        failedWordCount++
+      }
+      continue
+    }
 
     const applyOffset = (t: number) => (Number.isFinite(t) ? Math.max(0, Math.round((t - offsetSec) * 1000) / 1000) : t)
 
@@ -318,6 +327,8 @@ export function normalizeLyrics(input: {
         trackId: input.trackId,
         title: detectedTitle,
         artist: detectedArtist,
+        ...(detectedAlbum ? { album: detectedAlbum } : {}),
+        ...(detectedBy ? { by: detectedBy } : {}),
         duration: inferredDuration,
         timestampType: 'word',
         words: parsedEnhancedWords,
@@ -382,6 +393,8 @@ export function normalizeLyrics(input: {
       trackId: input.trackId,
       title: detectedTitle,
       artist: detectedArtist,
+      ...(detectedAlbum ? { album: detectedAlbum } : {}),
+      ...(detectedBy ? { by: detectedBy } : {}),
       duration: inferredDuration,
       timestampType: 'line',
       words: lineWords,

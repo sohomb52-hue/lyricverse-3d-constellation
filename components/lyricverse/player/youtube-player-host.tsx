@@ -63,11 +63,15 @@ export function YouTubePlayerHost() {
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-stellar-white/65">
         <span className="truncate">{channel || 'Official YouTube Embed'}</span>
         <span className="shrink-0 font-mono text-[10px] text-star-glow/90">
-          {snap.discoveryState === 'WORD_TIMING'
-            ? 'Word Sync'
-            : snap.discoveryState === 'LINE_TIMING'
-              ? 'Line Fallback'
-              : 'No Transcript'}
+          {snap.timingMethod === 'lrc-word'
+            ? 'Enhanced LRC'
+            : snap.timingMethod === 'lrc-line'
+              ? 'LRC Approx'
+              : snap.discoveryState === 'WORD_TIMING'
+                ? 'Word Sync'
+                : snap.discoveryState === 'LINE_TIMING'
+                  ? 'Line Fallback'
+                  : 'No Lyrics'}
         </span>
       </div>
     </aside>
