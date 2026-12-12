@@ -5,6 +5,7 @@ import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
 import { errorRecoveryManager, type NormalizedRecoveryError } from '@/lib/lyricverse/error-recovery'
 import { enterDemo, setVolume } from '@/lib/lyricverse/session'
 import { updateUi, useUiState, type UiState } from '@/lib/lyricverse/state'
+import { isTutorialCompleted } from '@/lib/lyricverse/tutorial-storage'
 import { AuthProvider, useAuth } from './auth/auth-context'
 import { CosmosCanvas } from './cosmos/cosmos-canvas'
 import { VoidIntro } from './intro/void-intro'
@@ -14,6 +15,7 @@ import { YouTubePlayerHost } from './player/youtube-player-host'
 import { MediaSheet } from './sheets/media-sheet'
 import { SettingsSheet } from './sheets/settings-sheet'
 import { SyncDebugPanel } from './debug/sync-debug-panel'
+import { AriaTutorialModal } from './tutorial/aria-tutorial-modal'
 
 interface BoundaryProps {
   children: ReactNode
@@ -118,6 +120,10 @@ function LyricverseShell() {
       } else {
         void enterDemo(0)
       }
+      return
+    }
+    if (!isTutorialCompleted()) {
+      void updateUi({ tutorialOpen: true })
     }
   }, [])
 
@@ -126,6 +132,7 @@ function LyricverseShell() {
       <SafeRenderBoundary fallbackTitle="Stage recovery">
         {ui.phase === 'intro' ? <VoidIntro /> : <Experience />}
       </SafeRenderBoundary>
+      <AriaTutorialModal />
 
       {globalAlert && (
         <div

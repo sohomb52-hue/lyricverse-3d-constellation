@@ -844,6 +844,7 @@ function MediaSheetPanel() {
 
           {/* YouTube URL Input */}
           <form
+            data-tutorial-target="youtube-input"
             onSubmit={(event) => {
               event.preventDefault()
               void handleYouTubeSubmit()
@@ -1002,7 +1003,7 @@ function MediaSheetPanel() {
           )}
 
           {/* LRC Multiline Textarea */}
-          <div className="flex flex-col gap-1.5">
+          <div data-tutorial-target="lrc-input" className="flex flex-col gap-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor={lrcTextId} className="text-sm font-medium text-stellar-white/85">
                 2. Paste or edit .lrc lyrics

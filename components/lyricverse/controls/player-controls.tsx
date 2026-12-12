@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  HelpCircle,
   ListMusic,
   Pause,
   Play,
@@ -42,7 +43,10 @@ export function PlayerControls() {
   const ui = useUiState()
   const song = useSong()
   const playback = usePlaybackState()
-  const { visible, wake } = useActivityVisibility(IDLE_HIDE_MS, ui.sheetOpen || ui.settingsOpen)
+  const { visible, wake } = useActivityVisibility(
+    IDLE_HIDE_MS,
+    ui.sheetOpen || ui.settingsOpen || ui.tutorialOpen,
+  )
   const lastAudibleVolume = useRef(DEFAULT_VOLUME)
 
   const hasSource = playback.kind !== null
@@ -201,6 +205,7 @@ export function PlayerControls() {
               </ControlButton>
               <button
                 type="button"
+                data-tutorial-target="play-button"
                 aria-label={isPlaying ? 'Pause' : 'Play'}
                 disabled={!hasSource || isLoading}
                 onClick={() => void togglePlayback()}
@@ -246,6 +251,9 @@ export function PlayerControls() {
                 onClick={() => void updateUi({ lyricsVisible: !ui.lyricsVisible })}
               >
                 {ui.lyricsVisible ? <Eye /> : <EyeOff />}
+              </ControlButton>
+              <ControlButton label="Tutorial" onClick={() => void updateUi({ tutorialOpen: true })}>
+                <HelpCircle />
               </ControlButton>
               <ControlButton label="Settings" onClick={() => void updateUi({ settingsOpen: true })}>
                 <Settings2 />

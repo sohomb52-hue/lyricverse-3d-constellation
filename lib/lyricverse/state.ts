@@ -28,6 +28,7 @@ export interface UiState {
   controlsVisible: boolean
   sheetOpen: boolean
   settingsOpen: boolean
+  tutorialOpen: boolean
   effects: EffectSettings
   volume: number
   cameraIntensity: number
@@ -63,6 +64,7 @@ export const DEFAULT_UI: UiState = {
   controlsVisible: true,
   sheetOpen: false,
   settingsOpen: false,
+  tutorialOpen: false,
   effects: DEFAULT_EFFECTS,
   volume: 0.9,
   cameraIntensity: 1,

@@ -86,6 +86,22 @@ export function SettingsSheet() {
           )}
         </Group>
 
+        <Group legend="Guide">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-star-glow/15 bg-void-black/40 p-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-stellar-white">ARIA&apos;s Getting Started Comic</p>
+              <p className="text-xs text-stellar-white/60">Review YouTube link and LRC lyrics steps</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void updateUi({ settingsOpen: false, tutorialOpen: true })}
+              className="shrink-0 rounded-full border border-star-glow/35 px-4 py-1.5 text-xs font-medium text-star-glow transition hover:border-star-glow hover:bg-star-glow/15 focus-visible:outline-2 focus-visible:outline-star-glow"
+            >
+              Open tutorial
+            </button>
+          </div>
+        </Group>
+
         <Group legend="Constellation mode">
           <div className="grid grid-cols-2 gap-2">
             {MODES.map((mode) => (

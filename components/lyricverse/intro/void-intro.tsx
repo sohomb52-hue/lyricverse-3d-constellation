@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, MousePointerClick } from 'lucide-react'
+import { ArrowRight, HelpCircle, MousePointerClick } from 'lucide-react'
 import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
 import { initializeCosmosScene } from '@/lib/lyricverse/cosmos-init'
 import { enterDemo } from '@/lib/lyricverse/session'
@@ -377,6 +377,16 @@ export function VoidIntro() {
               className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 text-sm font-medium whitespace-nowrap text-stellar-white transition hover:border-white/45 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-60"
             >
               <span>{'Load your music'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={leaving}
+              onClick={() => void updateUi({ tutorialOpen: true })}
+              className="inline-flex items-center gap-1.5 rounded-full border border-star-glow/30 px-4 py-3 text-sm font-medium whitespace-nowrap text-star-glow transition hover:border-star-glow hover:bg-star-glow/10 focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-60"
+            >
+              <HelpCircle className="size-4" aria-hidden="true" />
+              <span>{'Tutorial'}</span>
             </button>
           </div>
         </div>
