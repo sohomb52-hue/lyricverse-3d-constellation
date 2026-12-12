@@ -121,6 +121,8 @@ function MediaSheetPanel() {
   const [savedTracks, setSavedTracks] = useState<LocalSavedConstellation[]>(() => readLocalTracks())
 
   const lrcSectionRef = useRef<HTMLElement>(null)
+  const ytRequestEpochRef = useRef(0)
+  const lrcSearchEpochRef = useRef(0)
 
   const ytInputId = useId()
   const audioFileId = useId()
@@ -154,21 +156,35 @@ function MediaSheetPanel() {
       return
     }
     let cancelled = false
+    let revoked = false
     const url = URL.createObjectURL(selectedFile)
     const probe = new Audio()
     probe.preload = 'metadata'
-    probe.src = url
+
+    const revokeUrl = () => {
+      if (!revoked) {
+        revoked = true
+        URL.revokeObjectURL(url)
+      }
+      probe.onloadedmetadata = null
+      probe.onerror = null
+    }
+
     probe.onloadedmetadata = () => {
       if (!cancelled && Number.isFinite(probe.duration) && probe.duration > 0) {
         setAudioDurationSec(probe.duration)
       }
-      URL.revokeObjectURL(url)
+      revokeUrl()
     }
     probe.onerror = () => {
-      URL.revokeObjectURL(url)
+      revokeUrl()
     }
+    probe.src = url
+
     return () => {
       cancelled = true
+      probe.removeAttribute('src')
+      revokeUrl()
     }
   }, [selectedFile])
 
@@ -232,140 +248,155 @@ function MediaSheetPanel() {
       return
     }
 
+    const reqEpoch = ++ytRequestEpochRef.current
     setYtPending(true)
-    const discovery = await youtubeLyricDiscoveryEngine.discover(youtubeUrl, {
-      oauthAccessToken: tokenOverride ?? youtubeAccessToken,
-    })
-    setYtPending(false)
+    try {
+      const discovery = await youtubeLyricDiscoveryEngine.discover(youtubeUrl, {
+        oauthAccessToken: tokenOverride ?? youtubeAccessToken,
+      })
 
-    if (!discovery.ok || !discovery.video) {
-      setYtDiscovery(null)
-      setYtError(discovery.error ?? discovery.message)
-      return
-    }
+      if (reqEpoch !== ytRequestEpochRef.current) return
 
-    const isSwitchingVideos = Boolean(
-      ytDiscovery?.video?.videoId && ytDiscovery.video.videoId !== discovery.video.videoId,
-    )
-    if (isSwitchingVideos && lrcSource === 'auto') {
-      setLrcText('')
-      setLrcFileName(null)
-      setLrcSource(null)
-      setLrcCandidates([])
-    }
-
-    setYtDiscovery(discovery)
-    if (discovery.video.title) setTitle(discovery.video.title)
-    if (discovery.video.artist || discovery.video.channelTitle) {
-      setArtist(discovery.video.artist || discovery.video.channelTitle)
-    }
-
-    if (!discovery.video.embeddable && discovery.video.availabilityError) {
-      setYtError(discovery.video.availabilityError.message)
-      return
-    }
-
-    const userHasLrcText = lrcText.trim().length > 0 && !(isSwitchingVideos && lrcSource === 'auto')
-    let customLrcSong = null
-    if (userHasLrcText) {
-      try {
-        customLrcSong = parseLrc(lrcText, {
-          id: `yt-${discovery.video.videoId}`,
-          title:
-            (lrcPreview.song?.title && lrcPreview.song.title !== 'Untitled track'
-              ? lrcPreview.song.title
-              : '') ||
-            title.trim() ||
-            discovery.video.title,
-          artist:
-            lrcPreview.song?.artist ||
-            artist.trim() ||
-            discovery.video.artist ||
-            discovery.video.channelTitle,
-          durationSec: discovery.video.durationSec,
-          origin: 'youtube',
-          languageOverride: lrcLanguage,
-        })
-      } catch (err) {
-        setError(err instanceof LrcParseError ? err.message : 'Invalid LRC lyrics.')
+      if (!discovery.ok || !discovery.video) {
+        setYtDiscovery(null)
+        setYtError(discovery.error ?? discovery.message)
+        return
       }
-    }
 
-    // Priority:
-    // 1. User's pasted/uploaded valid LRC (preserved intact and attached directly to the YouTube video)
-    // 2. Otherwise clean fresh discovery for this video (never carrying over lyrics from a previous video)
-    if (customLrcSong) {
-      const timingMethod: TimingMethod = customLrcSong.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
-      const discoveryState = customLrcSong.timestampType === 'word' ? 'WORD_TIMING' : 'LINE_TIMING'
+      const isSwitchingVideos = Boolean(
+        ytDiscovery?.video?.videoId && ytDiscovery.video.videoId !== discovery.video.videoId,
+      )
+      if (isSwitchingVideos && lrcSource === 'auto') {
+        setLrcText('')
+        setLrcFileName(null)
+        setLrcSource(null)
+        setLrcCandidates([])
+      }
+
+      setYtDiscovery(discovery)
+      if (discovery.video.title) setTitle(discovery.video.title)
+      if (discovery.video.artist || discovery.video.channelTitle) {
+        setArtist(discovery.video.artist || discovery.video.channelTitle)
+      }
+
+      if (!discovery.video.embeddable && discovery.video.availabilityError) {
+        setYtError(discovery.video.availabilityError.message)
+        return
+      }
+
+      const userHasLrcText = lrcText.trim().length > 0 && !(isSwitchingVideos && lrcSource === 'auto')
+      let customLrcSong = null
+      if (userHasLrcText) {
+        try {
+          customLrcSong = parseLrc(lrcText, {
+            id: `yt-${discovery.video.videoId}`,
+            title:
+              (lrcPreview.song?.title && lrcPreview.song.title !== 'Untitled track'
+                ? lrcPreview.song.title
+                : '') ||
+              title.trim() ||
+              discovery.video.title,
+            artist:
+              lrcPreview.song?.artist ||
+              artist.trim() ||
+              discovery.video.artist ||
+              discovery.video.channelTitle,
+            durationSec: discovery.video.durationSec,
+            origin: 'youtube',
+            languageOverride: lrcLanguage,
+          })
+        } catch (err) {
+          setError(err instanceof LrcParseError ? err.message : 'Invalid LRC lyrics.')
+        }
+      }
+
+      // Priority:
+      // 1. User's pasted/uploaded valid LRC (preserved intact and attached directly to the YouTube video)
+      // 2. Otherwise clean fresh discovery for this video (never carrying over lyrics from a previous video)
+      if (customLrcSong) {
+        const timingMethod: TimingMethod = customLrcSong.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
+        const discoveryState = customLrcSong.timestampType === 'word' ? 'WORD_TIMING' : 'LINE_TIMING'
+        const res = await attachYouTubeVideo({
+          video: discovery.video,
+          song: customLrcSong,
+          timingMethod,
+          alignmentStatus: 'aligned',
+          discoveryState,
+          alignmentMessage:
+            timingMethod === 'lrc-word'
+              ? `YouTube + Enhanced LRC (${customLrcSong.words.length} timed words)`
+              : `YouTube + Synced LRC (${customLrcSong.lines.length} lines · approximate word cadence)`,
+          autoPlay: true,
+          closeSheet: true,
+        })
+        if (reqEpoch !== ytRequestEpochRef.current || res.cancelled) return
+        if (res.error) {
+          setYtError(res.error)
+        }
+        return
+      }
+
+      const aligned = automaticLyricAlignmentEngine.fromDiscovery(discovery)
       const res = await attachYouTubeVideo({
         video: discovery.video,
-        song: customLrcSong,
-        timingMethod,
-        alignmentStatus: 'aligned',
-        discoveryState,
-        alignmentMessage:
-          timingMethod === 'lrc-word'
-            ? `YouTube + Enhanced LRC (${customLrcSong.words.length} timed words)`
-            : `YouTube + Synced LRC (${customLrcSong.lines.length} lines · approximate word cadence)`,
+        song: aligned.song,
+        timingMethod: aligned.timingMethod,
+        alignmentStatus: aligned.alignmentStatus,
+        discoveryState: aligned.discoveryState,
+        alignmentMessage: aligned.alignmentMessage,
         autoPlay: true,
-        closeSheet: true,
+        closeSheet: aligned.discoveryState !== 'NO_TRANSCRIPT' && !userHasLrcText,
       })
+
+      if (reqEpoch !== ytRequestEpochRef.current || res.cancelled) return
       if (res.error) {
         setYtError(res.error)
+        return
       }
-      return
-    }
 
-    const aligned = automaticLyricAlignmentEngine.fromDiscovery(discovery)
-    const res = await attachYouTubeVideo({
-      video: discovery.video,
-      song: aligned.song,
-      timingMethod: aligned.timingMethod,
-      alignmentStatus: aligned.alignmentStatus,
-      discoveryState: aligned.discoveryState,
-      alignmentMessage: aligned.alignmentMessage,
-      autoPlay: true,
-      closeSheet: aligned.discoveryState !== 'NO_TRANSCRIPT' && !userHasLrcText,
-    })
-
-    if (res.error) {
-      setYtError(res.error)
-      return
-    }
-
-    // Only auto-search external timed LRC if the user left the LRC box completely empty
-    if (!userHasLrcText && aligned.discoveryState === 'NO_TRANSCRIPT' && discovery.video.title) {
-      try {
-        const searchRes = await searchTimedLyrics({
-          title: discovery.video.title,
-          artist: discovery.video.artist || discovery.video.channelTitle || '',
-          duration: discovery.video.durationSec,
-        })
-        if (searchRes.candidates.length > 0) {
-          setLrcCandidates(searchRes.candidates)
-          const best = searchRes.candidates[0]
-          if (best && best.matchScore >= 0.72) {
-            setLrcText(best.rawSyncedLyrics)
-            setLrcFileName(null)
-            setLrcSource('auto')
-            const acquired = selectMatchedCandidate(best)
-            if (acquired.track) {
-              const engineSong = toEngineSong(acquired.track, { origin: 'youtube', languageOverride: lrcLanguage })
-              const timingMethod: TimingMethod = acquired.track.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
-              await applyLrcToActiveSource(engineSong, {
-                closeSheet: true,
-                alignmentMessage:
-                  timingMethod === 'lrc-word'
-                    ? `YouTube + Enhanced LRC (${engineSong.words.length} timed words)`
-                    : `YouTube + Synced LRC (${engineSong.lines.length} lines · approximate word cadence)`,
-              })
+      // Only auto-search external timed LRC if the user left the LRC box completely empty
+      if (!userHasLrcText && aligned.discoveryState === 'NO_TRANSCRIPT' && discovery.video.title) {
+        try {
+          const searchRes = await searchTimedLyrics({
+            title: discovery.video.title,
+            artist: discovery.video.artist || discovery.video.channelTitle || '',
+            duration: discovery.video.durationSec,
+          })
+          if (reqEpoch !== ytRequestEpochRef.current) return
+          if (searchRes.candidates.length > 0) {
+            setLrcCandidates(searchRes.candidates)
+            const best = searchRes.candidates[0]
+            if (best && best.matchScore >= 0.72) {
+              setLrcText(best.rawSyncedLyrics)
+              setLrcFileName(null)
+              setLrcSource('auto')
+              const acquired = selectMatchedCandidate(best)
+              if (acquired.track) {
+                const engineSong = toEngineSong(acquired.track, { origin: 'youtube', languageOverride: lrcLanguage })
+                const timingMethod: TimingMethod = acquired.track.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
+                await applyLrcToActiveSource(engineSong, {
+                  closeSheet: true,
+                  alignmentMessage:
+                    timingMethod === 'lrc-word'
+                      ? `YouTube + Enhanced LRC (${engineSong.words.length} timed words)`
+                      : `YouTube + Synced LRC (${engineSong.lines.length} lines · approximate word cadence)`,
+                })
+              }
+            } else {
+              setStatusNote('YouTube video loaded. Paste LRC lyrics above or choose an LRC match below.')
             }
-          } else {
-            setStatusNote('YouTube video loaded. Paste LRC lyrics above or choose an LRC match below.')
           }
+        } catch {
+          // Ignore background search errors
         }
-      } catch {
-        // Ignore background search errors
+      }
+    } catch (err) {
+      if (reqEpoch === ytRequestEpochRef.current) {
+        setYtError(err instanceof Error ? err.message : 'Unable to load this YouTube video.')
+      }
+    } finally {
+      if (reqEpoch === ytRequestEpochRef.current) {
+        setYtPending(false)
       }
     }
   }
@@ -382,25 +413,36 @@ function MediaSheetPanel() {
       return
     }
 
+    const searchEpoch = ++lrcSearchEpochRef.current
     setLrcSearching(true)
-    const res = await searchTimedLyrics({
-      title: qTitle,
-      artist: qArtist || undefined,
-      duration: qDuration,
-    })
-    setLrcSearching(false)
+    try {
+      const res = await searchTimedLyrics({
+        title: qTitle,
+        artist: qArtist || undefined,
+        duration: qDuration,
+      })
+      if (searchEpoch !== lrcSearchEpochRef.current) return
 
-    if (res.candidates.length === 0) {
-      setLrcCandidates([])
-      setError(res.error || 'No synced LRC found for that title. Upload or paste an .lrc file below.')
-      return
-    }
+      if (res.candidates.length === 0) {
+        setLrcCandidates([])
+        setError(res.error || 'No synced LRC found for that title. Upload or paste an .lrc file below.')
+        return
+      }
 
-    setLrcCandidates(res.candidates)
-    if (res.track && res.candidates[0]) {
-      applyCandidateLrc(res.candidates[0])
-    } else {
-      setStatusNote(`Found ${res.candidates.length} LRC matches. Select the best match below.`)
+      setLrcCandidates(res.candidates)
+      if (res.track && res.candidates[0]) {
+        applyCandidateLrc(res.candidates[0])
+      } else {
+        setStatusNote(`Found ${res.candidates.length} LRC matches. Select the best match below.`)
+      }
+    } catch (err) {
+      if (searchEpoch === lrcSearchEpochRef.current) {
+        setError(err instanceof Error ? err.message : 'Timed lyrics search failed.')
+      }
+    } finally {
+      if (searchEpoch === lrcSearchEpochRef.current) {
+        setLrcSearching(false)
+      }
     }
   }
 
@@ -822,6 +864,8 @@ function MediaSheetPanel() {
                 value={youtubeUrl}
                 aria-invalid={ytFieldInvalid}
                 onChange={(event) => {
+                  ytRequestEpochRef.current += 1
+                  setYtPending(false)
                   setYoutubeUrl(event.target.value)
                   setYtError(null)
                 }}
@@ -835,13 +879,21 @@ function MediaSheetPanel() {
             </div>
             <div className="min-h-5">
               {ytError ? (
-                <p role="alert" className="text-xs text-red-300">
-                  {ytError}
-                </p>
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-red-300">
+                  <span>{ytError}</span>
+                  <button
+                    type="button"
+                    disabled={ytPending}
+                    onClick={() => void handleYouTubeSubmit()}
+                    className="shrink-0 rounded-full border border-red-300/40 px-2.5 py-0.5 text-[11px] text-red-200 transition hover:border-red-200 hover:bg-red-400/15"
+                  >
+                    Retry
+                  </button>
+                </div>
               ) : urlValidation && !urlValidation.valid ? (
                 <p className="text-xs text-amber-200/90">{urlValidation.error}</p>
               ) : (
-                <p className="text-xs text-stellar-white/45">Supports youtube.com/watch?v=, youtu.be/, and youtube.com/embed/</p>
+                <p className="text-xs text-stellar-white/45">Supports youtube.com/watch?v=, youtu.be/, shorts/, and embed/</p>
               )}
             </div>
           </form>

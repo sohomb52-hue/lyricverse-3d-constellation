@@ -1,131 +1,12 @@
 import type { PlaybackSource } from './types'
-
-interface YTPlayerInstance {
-  playVideo(): void
-  pauseVideo(): void
-  seekTo(seconds: number, allowSeekAhead: boolean): void
-  getCurrentTime(): number
-  getDuration(): number
-  getPlayerState(): number
-  setVolume(volume: number): void
-  setPlaybackRate(suggestedRate: number): void
-  destroy(): void
-}
-
-interface YTNamespace {
-  Player: new (
-    element: HTMLElement,
-    options: {
-      videoId: string
-      width?: string | number
-      height?: string | number
-      playerVars?: Record<string, number | string>
-      events?: {
-        onReady?: () => void
-        onStateChange?: (event: { data: number }) => void
-        onError?: (event: { data: number }) => void
-      }
-    },
-  ) => YTPlayerInstance
-  PlayerState?: {
-    UNSTARTED: number
-    ENDED: number
-    PLAYING: number
-    PAUSED: number
-    BUFFERING: number
-    CUED: number
-  }
-}
-
-declare global {
-  interface Window {
-    YT?: YTNamespace
-    onYouTubeIframeAPIReady?: () => void
-  }
-}
-
-let apiPromise: Promise<YTNamespace> | null = null
-let hostContainer: HTMLElement | null = null
-const hostListeners = new Set<() => void>()
+import {
+  youtubePlayerManager,
+  type ManagedYouTubeHandle,
+  type YouTubeLifecycleState,
+} from './youtube-player-manager'
 
 export function registerYouTubePlayerHost(el: HTMLElement | null) {
-  hostContainer = el
-  for (const fn of hostListeners) fn()
-}
-
-function waitForHostContainer(timeoutMs = 3000): Promise<HTMLElement> {
-  if (hostContainer && hostContainer.isConnected) return Promise.resolve(hostContainer)
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      hostListeners.delete(check)
-      reject(new Error('YouTube player container is unavailable.'))
-    }, timeoutMs)
-
-    const check = () => {
-      if (hostContainer && hostContainer.isConnected) {
-        window.clearTimeout(timer)
-        hostListeners.delete(check)
-        resolve(hostContainer)
-      }
-    }
-    hostListeners.add(check)
-  })
-}
-
-function loadYouTubeIframeApi(): Promise<YTNamespace> {
-  if (typeof window === 'undefined') {
-    return Promise.reject(new Error('YouTube IFrame API can only run in a browser.'))
-  }
-  if (window.YT?.Player) {
-    return Promise.resolve(window.YT)
-  }
-  if (apiPromise) return apiPromise
-
-  apiPromise = new Promise<YTNamespace>((resolve, reject) => {
-    const prevReady = window.onYouTubeIframeAPIReady
-    window.onYouTubeIframeAPIReady = () => {
-      prevReady?.()
-      if (window.YT?.Player) resolve(window.YT)
-      else reject(new Error('YouTube IFrame API loaded without Player constructor.'))
-    }
-
-    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]')
-    if (!existing) {
-      const script = document.createElement('script')
-      script.src = 'https://www.youtube.com/iframe_api'
-      script.async = true
-      script.onerror = () => {
-        apiPromise = null
-        reject(new Error('Failed to load the official YouTube IFrame Player API.'))
-      }
-      document.head.appendChild(script)
-    }
-
-    window.setTimeout(() => {
-      if (!window.YT?.Player) {
-        apiPromise = null
-        reject(new Error('Timed out waiting for YouTube IFrame Player API.'))
-      }
-    }, 12000)
-  })
-
-  return apiPromise
-}
-
-function mapYouTubePlayerError(code: number): string {
-  switch (code) {
-    case 2:
-      return 'Invalid YouTube video ID.'
-    case 5:
-      return 'YouTube HTML5 playback error occurred in this browser.'
-    case 100:
-      return 'This YouTube video was removed or marked private.'
-    case 101:
-    case 150:
-      return 'The video owner disabled embedded playback on external sites.'
-    default:
-      return `YouTube player reported error code ${code}.`
-  }
+  youtubePlayerManager.registerHostContainer(el)
 }
 
 export interface YouTubeSourceCallbacks {
@@ -134,14 +15,16 @@ export interface YouTubeSourceCallbacks {
     buffering: boolean
     ended: boolean
     error: string | null
+    lifecycleState?: YouTubeLifecycleState
+    autoplayBlocked?: boolean
   }) => void
   onTimeSync?: () => void
 }
 
 /**
- * Official YouTube IFrame Player API PlaybackSource.
+ * Official YouTube IFrame Player API PlaybackSource coordinated by `youtubePlayerManager`.
  * Reads playback time directly from `YT.Player.getCurrentTime()` so the
- * YouTube video timeline drives the constellation directly.
+ * YouTube video timeline drives the constellation without clock drift.
  */
 export async function createYouTubeSource(
   videoId: string,
@@ -149,23 +32,15 @@ export async function createYouTubeSource(
   knownDurationSec: number | null,
   callbacks?: YouTubeSourceCallbacks,
 ): Promise<PlaybackSource> {
-  const [YT, container] = await Promise.all([loadYouTubeIframeApi(), waitForHostContainer()])
-
-  // Create an inner mount element owned by YT.Player so React never conflicts with DOM replacement
-  container.replaceChildren()
-  const mountEl = document.createElement('div')
-  mountEl.className = 'w-full h-full'
-  container.appendChild(mountEl)
-
-  let player: YTPlayerInstance | null = null
+  let handle: ManagedYouTubeHandle | null = null
   let playing = false
   let buffering = false
-  let ready = false
   let destroyed = false
   let playbackRate = 1
-  let pendingPlay = false
   let pendingVolume = 90
   let endedHandler: (() => void) | null = null
+  let autoplayWatchTimer: number | null = null
+  let currentLifecycle: YouTubeLifecycleState = 'unstarted'
 
   // Authoritative anchor from player.getCurrentTime() with monotonic sub-tick smoothing while playing
   let anchorPlayerTime = 0
@@ -175,14 +50,16 @@ export async function createYouTubeSource(
   let seekTargetTime: number | null = null
   let seekSettleUntilMs = 0
 
-  const playerStatePlaying = YT.PlayerState?.PLAYING ?? 1
-  const playerStatePaused = YT.PlayerState?.PAUSED ?? 2
-  const playerStateEnded = YT.PlayerState?.ENDED ?? 0
-  const playerStateBuffering = YT.PlayerState?.BUFFERING ?? 3
+  const clearAutoplayTimer = () => {
+    if (autoplayWatchTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(autoplayWatchTimer)
+      autoplayWatchTimer = null
+    }
+  }
 
   const syncAnchorFromPlayer = () => {
-    if (!player || !ready) return 0
-    const raw = player.getCurrentTime()
+    if (!handle || handle.isDestroyed()) return 0
+    const raw = handle.player.getCurrentTime()
     if (!Number.isFinite(raw) || raw < 0) return anchorPlayerTime
     const now = performance.now()
     if (seekTargetTime !== null) {
@@ -195,7 +72,7 @@ export async function createYouTubeSource(
         seekTargetTime = null
       }
     }
-    // Detect an explicit user seek inside the YouTube iframe itself (> 0.6s jump backward or > 1.5s jump forward)
+    // Detect an explicit user seek inside the YouTube iframe itself
     const userScrubbedInIframe = raw < lastReportedTime - 0.6 || raw > lastReportedTime + 1.5
     if (userScrubbedInIframe) {
       lastRawPlayerTime = raw
@@ -206,7 +83,7 @@ export async function createYouTubeSource(
     }
     if (Math.abs(raw - lastRawPlayerTime) > 0.002 || !playing || buffering) {
       lastRawPlayerTime = raw
-      // Keep anchor at least at lastReportedTime during active playback to avoid 20-80ms backward snaps on YT 250ms ticks
+      // Keep anchor >= lastReportedTime during active playback to prevent micro backward jitter between YT 250ms ticks
       anchorPlayerTime = playing && !buffering ? Math.max(raw, lastReportedTime) : raw
       anchorPerfMs = now
       if (!playing || buffering) {
@@ -216,84 +93,114 @@ export async function createYouTubeSource(
     return raw
   }
 
-  await new Promise<void>((resolve, reject) => {
-    const readyTimeout = window.setTimeout(() => {
-      if (!ready && !destroyed) {
-        reject(new Error('YouTube player took too long to initialize.'))
+  handle = await youtubePlayerManager.createManagedPlayer(videoId, {
+    onReady: (player) => {
+      player.setVolume(pendingVolume)
+      player.setPlaybackRate(playbackRate)
+      callbacks?.onTimeSync?.()
+    },
+    onStateChange: (lifecycleState) => {
+      if (destroyed) return
+      currentLifecycle = lifecycleState
+      if (lifecycleState === 'playing') {
+        clearAutoplayTimer()
+        playing = true
+        buffering = false
+        syncAnchorFromPlayer()
+        callbacks?.onStatusChange?.({
+          playing: true,
+          buffering: false,
+          ended: false,
+          error: null,
+          lifecycleState,
+          autoplayBlocked: false,
+        })
+      } else if (lifecycleState === 'paused') {
+        clearAutoplayTimer()
+        playing = false
+        buffering = false
+        syncAnchorFromPlayer()
+        callbacks?.onStatusChange?.({
+          playing: false,
+          buffering: false,
+          ended: false,
+          error: null,
+          lifecycleState,
+          autoplayBlocked: false,
+        })
+      } else if (lifecycleState === 'buffering') {
+        clearAutoplayTimer()
+        buffering = true
+        syncAnchorFromPlayer()
+        callbacks?.onStatusChange?.({
+          playing,
+          buffering: true,
+          ended: false,
+          error: null,
+          lifecycleState,
+          autoplayBlocked: false,
+        })
+      } else if (lifecycleState === 'cued') {
+        clearAutoplayTimer()
+        playing = false
+        buffering = false
+        syncAnchorFromPlayer()
+        callbacks?.onStatusChange?.({
+          playing: false,
+          buffering: false,
+          ended: false,
+          error: null,
+          lifecycleState,
+          autoplayBlocked: false,
+        })
+      } else if (lifecycleState === 'unstarted') {
+        playing = false
+        buffering = false
+        syncAnchorFromPlayer()
+        callbacks?.onStatusChange?.({
+          playing: false,
+          buffering: false,
+          ended: false,
+          error: null,
+          lifecycleState,
+          autoplayBlocked: false,
+        })
+      } else if (lifecycleState === 'ended') {
+        clearAutoplayTimer()
+        playing = false
+        buffering = false
+        syncAnchorFromPlayer()
+        callbacks?.onStatusChange?.({
+          playing: false,
+          buffering: false,
+          ended: true,
+          error: null,
+          lifecycleState,
+          autoplayBlocked: false,
+        })
+        endedHandler?.()
       }
-    }, 14000)
-
-    player = new YT.Player(mountEl, {
-      videoId,
-      width: '100%',
-      height: '100%',
-      playerVars: {
-        autoplay: 0,
-        controls: 1,
-        enablejsapi: 1,
-        modestbranding: 1,
-        playsinline: 1,
-        rel: 0,
-        origin: window.location.origin,
-      },
-      events: {
-        onReady: () => {
-          window.clearTimeout(readyTimeout)
-          if (destroyed) return
-          ready = true
-          player?.setVolume(pendingVolume)
-          player?.setPlaybackRate(playbackRate)
-          if (pendingPlay) {
-            pendingPlay = false
-            player?.playVideo()
-          }
-          callbacks?.onTimeSync?.()
-          resolve()
-        },
-        onStateChange: (event) => {
-          if (destroyed) return
-          const st = event.data
-          if (st === playerStatePlaying) {
-            playing = true
-            buffering = false
-            syncAnchorFromPlayer()
-            callbacks?.onStatusChange?.({ playing: true, buffering: false, ended: false, error: null })
-          } else if (st === playerStatePaused) {
-            playing = false
-            buffering = false
-            syncAnchorFromPlayer()
-            callbacks?.onStatusChange?.({ playing: false, buffering: false, ended: false, error: null })
-          } else if (st === playerStateBuffering) {
-            buffering = true
-            syncAnchorFromPlayer()
-            callbacks?.onStatusChange?.({ playing, buffering: true, ended: false, error: null })
-          } else if (st === playerStateEnded) {
-            playing = false
-            buffering = false
-            syncAnchorFromPlayer()
-            callbacks?.onStatusChange?.({ playing: false, buffering: false, ended: true, error: null })
-            endedHandler?.()
-          }
-          callbacks?.onTimeSync?.()
-        },
-        onError: (event) => {
-          window.clearTimeout(readyTimeout)
-          if (destroyed) return
-          playing = false
-          buffering = false
-          const msg = mapYouTubePlayerError(event.data)
-          callbacks?.onStatusChange?.({ playing: false, buffering: false, ended: false, error: msg })
-          if (!ready) {
-            reject(new Error(msg))
-          }
-        },
-      },
-    })
+      callbacks?.onTimeSync?.()
+    },
+    onError: (err) => {
+      clearAutoplayTimer()
+      if (destroyed) return
+      playing = false
+      buffering = false
+      callbacks?.onStatusChange?.({
+        playing: false,
+        buffering: false,
+        ended: false,
+        error: err.message,
+        lifecycleState: currentLifecycle,
+        autoplayBlocked: false,
+      })
+    },
   })
 
   const duration = (): number | null => {
-    if (player && ready) {
-      const d = player.getDuration()
+    if (handle && !handle.isDestroyed()) {
+      const d = handle.player.getDuration()
       if (Number.isFinite(d) && d > 0) return d
     }
     return knownDurationSec
@@ -312,26 +219,43 @@ export async function createYouTubeSource(
   }
 
   const play = async () => {
-    if (destroyed) return
-    if (!ready || !player) {
-      pendingPlay = true
-      return
+    if (destroyed || !handle || handle.isDestroyed()) return
+    clearAutoplayTimer()
+    handle.player.playVideo()
+
+    // Detect browser autoplay block if player stays unstarted or cued after calling playVideo()
+    if (typeof window !== 'undefined') {
+      autoplayWatchTimer = window.setTimeout(() => {
+        if (destroyed || !handle || handle.isDestroyed()) return
+        if (!playing && !buffering && (currentLifecycle === 'unstarted' || currentLifecycle === 'cued')) {
+          callbacks?.onStatusChange?.({
+            playing: false,
+            buffering: false,
+            ended: false,
+            error: null,
+            lifecycleState: currentLifecycle,
+            autoplayBlocked: true,
+          })
+        }
+      }, 1100)
     }
-    player.playVideo()
   }
 
   const pause = () => {
-    if (!ready || !player || destroyed) return
-    player.pauseVideo()
+    clearAutoplayTimer()
+    if (!handle || handle.isDestroyed() || destroyed) return
+    handle.player.pauseVideo()
     playing = false
+    buffering = false
     syncAnchorFromPlayer()
     callbacks?.onTimeSync?.()
   }
 
   const seek = (seconds: number) => {
-    if (!ready || !player || destroyed) return
-    const clamped = Math.max(0, duration() !== null ? Math.min(seconds, duration()!) : seconds)
-    player.seekTo(clamped, true)
+    if (!handle || handle.isDestroyed() || destroyed) return
+    const dur = duration()
+    const clamped = Math.max(0, dur !== null ? Math.min(seconds, dur) : seconds)
+    handle.player.seekTo(clamped, true)
     seekTargetTime = clamped
     seekSettleUntilMs = performance.now() + 1200
     lastRawPlayerTime = clamped
@@ -343,32 +267,26 @@ export async function createYouTubeSource(
 
   const setVolume = (next: number) => {
     pendingVolume = Math.round(Math.min(Math.max(next, 0), 1) * 100)
-    if (ready && player && !destroyed) {
-      player.setVolume(pendingVolume)
+    if (handle && !handle.isDestroyed() && !destroyed) {
+      handle.player.setVolume(pendingVolume)
     }
   }
 
   const setPlaybackRate = (next: number) => {
     const clamped = Math.min(Math.max(next, 0.5), 2)
     playbackRate = clamped
-    if (ready && player && !destroyed) {
-      player.setPlaybackRate(clamped)
+    if (handle && !handle.isDestroyed() && !destroyed) {
+      handle.player.setPlaybackRate(clamped)
     }
   }
 
   const destroy = () => {
     if (destroyed) return
     destroyed = true
+    clearAutoplayTimer()
     endedHandler = null
-    try {
-      player?.destroy()
-    } catch {
-      // Ignore cleanup failures
-    }
-    player = null
-    if (container && container.isConnected) {
-      container.replaceChildren()
-    }
+    handle?.destroy()
+    handle = null
   }
 
   return {

@@ -37,7 +37,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const tokenRef = useRef<string | null>(null)
 
   useEffect(() => {
+    let resolved = false
+    const safetyTimer = window.setTimeout(() => {
+      if (!resolved) {
+        resolved = true
+        setLoading(false)
+      }
+    }, 4000)
+
     const unsubscribe = onIdTokenChanged(auth, async (nextUser) => {
+      resolved = true
+      window.clearTimeout(safetyTimer)
       setUser(nextUser)
       if (nextUser) {
         try {
@@ -52,7 +62,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     })
 
-    return () => unsubscribe()
+    return () => {
+      window.clearTimeout(safetyTimer)
+      unsubscribe()
+    }
   }, [])
 
   const getToken = useCallback(async () => {
@@ -61,9 +74,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenRef.current = null
       return null
     }
-    const fresh = await current.getIdToken()
-    tokenRef.current = fresh
-    return fresh
+    try {
+      const fresh = await current.getIdToken()
+      tokenRef.current = fresh
+      return fresh
+    } catch {
+      tokenRef.current = null
+      return null
+    }
   }, [])
 
   const signInWithGoogle = useCallback(async () => {

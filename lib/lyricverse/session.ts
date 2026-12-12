@@ -1,9 +1,11 @@
 import { createEmptySong } from '@/src/engines/lyrics/LyricParser'
 import { lyricSynchronizer } from '@/src/engines/lyrics/LyricSynchronizer'
 import { DEMO_SONGS } from './demo-song'
+import { errorRecoveryManager } from './error-recovery'
 import { createAudioFileSource } from './playback/audio-file-source'
 import { createDemoSource } from './playback/demo-source'
 import { createYouTubeSource } from './playback/youtube-source'
+import { YouTubeLoadCancelledError, youtubePlayerManager } from './playback/youtube-player-manager'
 import type { PlaybackSource } from './playback/types'
 import { setFocusedWord, setSong, updateUi } from './state'
 import type { AlignmentStatus, DiscoveryState, Song, TimingMethod, YouTubeVideoMetadata } from './types'
@@ -12,14 +14,28 @@ let source: PlaybackSource | null = null
 let activeDemoIndex = 0
 let volumeLevel = 0.9
 let lastAudioFile: File | null = null
+let sessionEpoch = 0
+let lastYouTubeInput: {
+  video: YouTubeVideoMetadata
+  song: Song
+  timingMethod: TimingMethod
+  alignmentStatus: AlignmentStatus
+  discoveryState: DiscoveryState
+  alignmentMessage: string
+  autoPlay?: boolean
+  closeSheet?: boolean
+} | null = null
 
 function messageOf(error: unknown, fallback: string) {
+  const normalized = errorRecoveryManager.report(error, { source: 'playback', fallback })
+  if (normalized?.userMessage) return normalized.userMessage
   return error instanceof Error && error.message ? error.message : fallback
 }
 
 async function attach(
   next: PlaybackSource,
   song: Song,
+  epoch: number,
   meta?: {
     timingMethod?: TimingMethod
     alignmentStatus?: AlignmentStatus
@@ -27,30 +43,43 @@ async function attach(
     alignmentMessage?: string
     failedWordCount?: number
   },
-) {
+): Promise<boolean> {
+  if (epoch !== sessionEpoch) {
+    next.destroy()
+    return false
+  }
   source?.destroy()
   source = next
   next.setVolume?.(volumeLevel)
   next.setPlaybackRate?.(lyricSynchronizer.getPlaybackRate())
   next.onEnded?.(() => {
+    if (epoch !== sessionEpoch || source !== next) return
     lyricSynchronizer.setEnded(true)
   })
   await setFocusedWord(null)
   await setSong(song)
+  if (epoch !== sessionEpoch || source !== next) {
+    return false
+  }
   lyricSynchronizer.attach(next, song, meta)
+  return true
 }
 
-async function runPlayback(action: () => Promise<void>) {
+async function runPlayback(action: () => Promise<void>, epoch = sessionEpoch) {
+  if (epoch !== sessionEpoch) return
   lyricSynchronizer.setPending(true)
   lyricSynchronizer.setError(null)
   lyricSynchronizer.setEnded(false)
   try {
     await action()
   } catch (error) {
+    if (epoch !== sessionEpoch) return
     lyricSynchronizer.setError(messageOf(error, 'Playback could not start.'))
   } finally {
-    lyricSynchronizer.setPending(false)
-    lyricSynchronizer.syncNow(true)
+    if (epoch === sessionEpoch) {
+      lyricSynchronizer.setPending(false)
+      lyricSynchronizer.syncNow(true)
+    }
   }
 }
 
@@ -59,20 +88,25 @@ export function getLastLocalAudioFile(): File | null {
 }
 
 export async function enterDemo(trackIndex = 0) {
+  const epoch = ++sessionEpoch
+  youtubePlayerManager.destroyActivePlayer()
+  lastYouTubeInput = null
   const clampedIndex = ((trackIndex % DEMO_SONGS.length) + DEMO_SONGS.length) % DEMO_SONGS.length
   activeDemoIndex = clampedIndex
   lastAudioFile = null
   const song = DEMO_SONGS[clampedIndex]
   const duration = song.durationSec ?? 78
-  await attach(createDemoSource(song, duration), song, {
+  const demoSrc = createDemoSource(song, duration)
+  const attached = await attach(demoSrc, song, epoch, {
     timingMethod: 'demo-timing',
     alignmentStatus: 'aligned',
     discoveryState: 'WORD_TIMING',
     alignmentMessage: 'Demo Timing · Beat-locked synthesized vocals & pre-authored word timestamps.',
     failedWordCount: 0,
   })
+  if (!attached || epoch !== sessionEpoch) return
   await updateUi({ phase: 'experience', sheetOpen: false })
-  await runPlayback(() => source!.play())
+  await runPlayback(() => demoSrc.play(), epoch)
 }
 
 export async function selectTrack(trackId: string) {
@@ -95,12 +129,13 @@ export async function restartPlayback() {
     await enterDemo(activeDemoIndex)
     return
   }
+  const epoch = sessionEpoch
   const wasPlaying = source.isPlaying()
   source.seek(0)
   lyricSynchronizer.setEnded(false)
   lyricSynchronizer.syncNow(true)
   if (!wasPlaying) {
-    await runPlayback(() => source!.play())
+    await runPlayback(() => source!.play(), epoch)
   }
 }
 
@@ -117,10 +152,21 @@ export async function attachYouTubeVideo(input: {
   alignmentMessage: string
   autoPlay?: boolean
   closeSheet?: boolean
-}): Promise<{ error: string | null }> {
+}): Promise<{ error: string | null; cancelled?: boolean }> {
+  const epoch = ++sessionEpoch
   lastAudioFile = null
+  lastYouTubeInput = input
+
+  // Destroy any non-YouTube active source immediately so old audio stops playing while YouTube initializes
+  if (source && source.kind !== 'youtube') {
+    source.destroy()
+    source = null
+  }
+  youtubePlayerManager.destroyActivePlayer()
+
   lyricSynchronizer.setPending(true)
   lyricSynchronizer.setError(null)
+  lyricSynchronizer.setEnded(false)
 
   try {
     const preSong: Song = {
@@ -136,7 +182,10 @@ export async function attachYouTubeVideo(input: {
     // Ensure Experience + YouTubePlayerHost DOM container is mounted before instantiating YT.Player
     await setFocusedWord(null)
     await setSong(preSong)
+    if (epoch !== sessionEpoch) return { error: null, cancelled: true }
+
     await updateUi({ phase: 'experience', sheetOpen: !(input.closeSheet ?? true) })
+    if (epoch !== sessionEpoch) return { error: null, cancelled: true }
 
     const next = await createYouTubeSource(
       input.video.videoId,
@@ -144,6 +193,7 @@ export async function attachYouTubeVideo(input: {
       input.video.durationSec,
       {
         onStatusChange: (st) => {
+          if (epoch !== sessionEpoch) return
           if (st.error) {
             lyricSynchronizer.setError(st.error)
           } else {
@@ -151,19 +201,33 @@ export async function attachYouTubeVideo(input: {
           }
           lyricSynchronizer.setPending(st.buffering)
           lyricSynchronizer.setEnded(st.ended)
+          if (st.autoplayBlocked) {
+            lyricSynchronizer.setAlignmentState({
+              alignmentStatus: input.alignmentStatus,
+              timingMethod: input.timingMethod,
+              discoveryState: input.discoveryState,
+              alignmentMessage: 'Click Play on the YouTube player or press Play below to start playback.',
+            })
+          }
           lyricSynchronizer.syncNow(true)
         },
         onTimeSync: () => {
+          if (epoch !== sessionEpoch) return
           lyricSynchronizer.syncNow(true)
         },
       },
     )
 
+    if (epoch !== sessionEpoch) {
+      next.destroy()
+      return { error: null, cancelled: true }
+    }
+
     const resolvedSong: Song = {
       ...preSong,
       durationSec: next.duration() ?? preSong.durationSec,
     }
-    await attach(next, resolvedSong, {
+    const attached = await attach(next, resolvedSong, epoch, {
       timingMethod: input.timingMethod,
       alignmentStatus: input.alignmentStatus,
       discoveryState: input.discoveryState,
@@ -171,18 +235,36 @@ export async function attachYouTubeVideo(input: {
       failedWordCount: resolvedSong.failedWordCount ?? 0,
     })
 
+    if (!attached || epoch !== sessionEpoch) return { error: null, cancelled: true }
+
     if (input.autoPlay) {
-      await runPlayback(() => next.play())
+      await runPlayback(() => next.play(), epoch)
     }
     return { error: null }
   } catch (error) {
+    if (error instanceof YouTubeLoadCancelledError || epoch !== sessionEpoch) {
+      return { error: null, cancelled: true }
+    }
     const message = messageOf(error, 'Could not initialize the official YouTube player.')
     lyricSynchronizer.setError(message)
     return { error: message }
   } finally {
-    lyricSynchronizer.setPending(false)
-    lyricSynchronizer.syncNow(true)
+    if (epoch === sessionEpoch) {
+      lyricSynchronizer.setPending(false)
+      lyricSynchronizer.syncNow(true)
+    }
   }
+}
+
+export async function retryActiveYouTubeVideo(): Promise<{ error: string | null }> {
+  if (!lastYouTubeInput) {
+    return { error: 'No YouTube video selected to retry.' }
+  }
+  const res = await attachYouTubeVideo({
+    ...lastYouTubeInput,
+    autoPlay: true,
+  })
+  return { error: res.error }
 }
 
 /**
@@ -198,11 +280,19 @@ export async function attachAudioWithSong(input: {
   autoPlay?: boolean
   closeSheet?: boolean
 }): Promise<{ error: string | null; durationSec: number | null }> {
+  const epoch = ++sessionEpoch
+  youtubePlayerManager.destroyActivePlayer()
+  lastYouTubeInput = null
   lyricSynchronizer.setPending(true)
   lyricSynchronizer.setError(null)
   try {
     const reuseExisting = source && source.kind === 'audio' && lastAudioFile === input.file
     const next = reuseExisting ? source! : await createAudioFileSource(input.file, input.song.title)
+    if (epoch !== sessionEpoch) {
+      if (!reuseExisting) next.destroy()
+      return { error: null, durationSec: null }
+    }
+
     lastAudioFile = input.file
     const audioDuration = next.duration()
     const lastWordEnd =
@@ -233,30 +323,36 @@ export async function attachAudioWithSong(input: {
         failedWordCount: finalSong.failedWordCount ?? 0,
       })
     } else {
-      await attach(next, finalSong, {
+      const attached = await attach(next, finalSong, epoch, {
         timingMethod: input.timingMethod,
         alignmentStatus: input.alignmentStatus,
         discoveryState: finalSong.discoveryState,
         alignmentMessage: input.alignmentMessage,
         failedWordCount: finalSong.failedWordCount ?? 0,
       })
+      if (!attached || epoch !== sessionEpoch) {
+        return { error: null, durationSec: null }
+      }
     }
 
     if (input.closeSheet) {
       await updateUi({ phase: 'experience', sheetOpen: false })
     }
-    if (input.autoPlay) {
+    if (input.autoPlay && epoch === sessionEpoch) {
       next.seek(0)
-      await runPlayback(() => next.play())
+      await runPlayback(() => next.play(), epoch)
     }
     return { error: null, durationSec }
   } catch (error) {
+    if (epoch !== sessionEpoch) return { error: null, durationSec: null }
     const message = messageOf(error, 'This audio file could not be loaded.')
     lyricSynchronizer.setError(message)
     return { error: message, durationSec: null }
   } finally {
-    lyricSynchronizer.setPending(false)
-    lyricSynchronizer.syncNow(true)
+    if (epoch === sessionEpoch) {
+      lyricSynchronizer.setPending(false)
+      lyricSynchronizer.syncNow(true)
+    }
   }
 }
 
@@ -269,6 +365,7 @@ export async function applyLrcToActiveSource(
   options?: { closeSheet?: boolean; alignmentMessage?: string },
 ): Promise<boolean> {
   if (!source) return false
+  const epoch = sessionEpoch
   const sourceDuration = source.duration()
   const durationSec =
     sourceDuration && sourceDuration > 0
@@ -291,8 +388,20 @@ export async function applyLrcToActiveSource(
     durationSec,
   }
 
+  if (lastYouTubeInput && source.kind === 'youtube') {
+    lastYouTubeInput = {
+      ...lastYouTubeInput,
+      song: finalSong,
+      timingMethod: finalSong.timingMethod ?? 'lrc-line',
+      alignmentStatus: 'aligned',
+      discoveryState: finalSong.discoveryState ?? 'LINE_TIMING',
+      alignmentMessage: options?.alignmentMessage ?? lastYouTubeInput.alignmentMessage,
+    }
+  }
+
   await setFocusedWord(null)
   await setSong(finalSong)
+  if (epoch !== sessionEpoch || !source) return false
   lyricSynchronizer.attach(source, finalSong, {
     timingMethod: finalSong.timingMethod,
     alignmentStatus: 'aligned',
@@ -339,12 +448,13 @@ export function pausePlayback() {
 
 export function togglePlayback() {
   if (!source) return Promise.resolve()
+  const epoch = sessionEpoch
   if (source.isPlaying()) {
     source.pause()
     lyricSynchronizer.syncNow(true)
     return Promise.resolve()
   }
-  return runPlayback(() => source!.play())
+  return runPlayback(() => source!.play(), epoch)
 }
 
 export function seekTo(seconds: number) {
@@ -374,6 +484,9 @@ export function skipBy(seconds: number) {
 }
 
 export async function exitExperience() {
+  sessionEpoch += 1
+  youtubePlayerManager.destroyActivePlayer()
+  lastYouTubeInput = null
   source?.destroy()
   source = null
   lastAudioFile = null

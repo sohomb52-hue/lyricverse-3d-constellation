@@ -73,7 +73,12 @@ export class LyricTimelineSynchronizer {
 
     lyricEngine.setSong(song)
     this.syncNow(true)
-    this.startLoop()
+    this.installVisibilityListener()
+    if (this.source || this.pending) {
+      this.startLoop()
+    } else {
+      this.stopLoop()
+    }
   }
 
   setAlignmentState(state: {
@@ -99,6 +104,12 @@ export class LyricTimelineSynchronizer {
 
   setPending(pending: boolean) {
     this.pending = pending
+    if (pending) {
+      this.installVisibilityListener()
+      this.startLoop()
+    } else if (!this.source) {
+      this.stopLoop()
+    }
     this.syncNow(true)
   }
 
@@ -139,8 +150,12 @@ export class LyricTimelineSynchronizer {
   /** High-precision audio/YouTube clock (with sync offset) read directly every animation frame. */
   getTime(): number {
     const duration = this.source?.duration() ?? this.song.durationSec ?? null
-    const raw = (this.source?.getTime() ?? 0) + this.syncOffsetMs / 1000
-    return duration !== null ? Math.min(Math.max(raw, 0), duration) : Math.max(raw, 0)
+    const sourceTime = this.source?.getTime() ?? 0
+    const safeSourceTime = Number.isFinite(sourceTime) ? sourceTime : 0
+    const raw = safeSourceTime + this.syncOffsetMs / 1000
+    return duration !== null && Number.isFinite(duration)
+      ? Math.min(Math.max(raw, 0), duration)
+      : Math.max(raw, 0)
   }
 
   getActiveLyrics(currentTime = this.getTime()): LyricWord[] {
@@ -201,15 +216,45 @@ export class LyricTimelineSynchronizer {
     }
   }
 
+  private visibilityListenerInstalled = false
+
+  private handleVisibilityChange = () => {
+    if (typeof document === 'undefined') return
+    if (document.hidden) {
+      this.stopLoop()
+    } else if (this.source || this.pending) {
+      this.syncNow(true)
+      this.startLoop()
+    }
+  }
+
+  private installVisibilityListener() {
+    if (this.visibilityListenerInstalled || typeof document === 'undefined') return
+    this.visibilityListenerInstalled = true
+    document.addEventListener('visibilitychange', this.handleVisibilityChange)
+  }
+
+  private removeVisibilityListener() {
+    if (!this.visibilityListenerInstalled || typeof document === 'undefined') return
+    this.visibilityListenerInstalled = false
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+  }
+
   destroy() {
     this.stopLoop()
+    this.removeVisibilityListener()
     this.source = null
   }
 
   private startLoop() {
     if (this.rafId !== null || typeof window === 'undefined') return
+    if (typeof document !== 'undefined' && document.hidden) return
     const tick = () => {
       this.syncNow(false)
+      if (!this.source && !this.pending) {
+        this.rafId = null
+        return
+      }
       this.rafId = window.requestAnimationFrame(tick)
     }
     this.rafId = window.requestAnimationFrame(tick)

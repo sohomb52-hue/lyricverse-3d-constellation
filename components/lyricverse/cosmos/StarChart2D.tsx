@@ -312,9 +312,16 @@ export function StarChart2D({
     window.addEventListener('resize', resize)
     resize()
 
-    const renderFrame = (now: number) => {
-      if (disposed) return
+    const scheduleFrame = () => {
+      if (disposed || rafId !== 0) return
+      if (typeof document !== 'undefined' && document.hidden) return
       rafId = requestAnimationFrame(renderFrame)
+    }
+
+    const renderFrame = (now: number) => {
+      rafId = 0
+      if (disposed) return
+      scheduleFrame()
 
       const dt = Math.min(0.08, Math.max(0.001, (now - prevNow) / 1000))
       prevNow = now
@@ -659,12 +666,27 @@ export function StarChart2D({
       }
     }
 
-    rafId = requestAnimationFrame(renderFrame)
+    const onVisibilityChange = () => {
+      if (disposed) return
+      if (document.hidden) {
+        if (rafId !== 0) {
+          cancelAnimationFrame(rafId)
+          rafId = 0
+        }
+      } else {
+        prevNow = performance.now()
+        scheduleFrame()
+      }
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    scheduleFrame()
     return () => {
       disposed = true
-      cancelAnimationFrame(rafId)
+      if (rafId !== 0) cancelAnimationFrame(rafId)
       observer?.disconnect()
       window.removeEventListener('resize', resize)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
 

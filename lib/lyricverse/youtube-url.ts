@@ -67,7 +67,11 @@ export function parseYouTubeUrl(rawInput: string): ParsedYouTubeUrl {
     if (url.pathname === '/watch' || url.pathname === '/watch/') {
       const v = url.searchParams.get('v') ?? ''
       if (VIDEO_ID_REGEX.test(v)) videoId = v
-    } else if (segments[0] === 'embed' && segments[1] && VIDEO_ID_REGEX.test(segments[1])) {
+    } else if (
+      (segments[0] === 'embed' || segments[0] === 'shorts' || segments[0] === 'live' || segments[0] === 'v') &&
+      segments[1] &&
+      VIDEO_ID_REGEX.test(segments[1])
+    ) {
       videoId = segments[1]
     }
   }
@@ -77,7 +81,7 @@ export function parseYouTubeUrl(rawInput: string): ParsedYouTubeUrl {
       valid: false,
       videoId: null,
       canonicalUrl: null,
-      error: 'Unsupported YouTube link format. Use youtube.com/watch?v=..., youtu.be/..., or youtube.com/embed/...',
+      error: 'Unsupported YouTube link format. Use youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/..., or youtube.com/embed/...',
     }
   }
 

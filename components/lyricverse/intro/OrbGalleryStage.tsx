@@ -709,6 +709,7 @@ export function OrbGalleryStage({
 
     // Populate atlas progressively with real YouTube music video thumbnails
     let atlasDirty = false
+    const pendingImages: HTMLImageElement[] = []
     ORB_THUMBNAIL_URLS.slice(0, TILES).forEach((src, i) => {
       const im = new Image()
       im.onload = () => {
@@ -716,7 +717,11 @@ export function OrbGalleryStage({
         drawCoverImage(atlasCtx, im, (i % COLS) * tileW, ((i / COLS) | 0) * tileH, tileW, tileH)
         atlasDirty = true
       }
+      im.onerror = () => {
+        // Fallback color backing already painted on atlas canvas
+      }
       im.src = src
+      pendingImages.push(im)
     })
 
     let fitW = 0
@@ -927,9 +932,17 @@ export function OrbGalleryStage({
       if (movedCol) colAttr.needsUpdate = true
     }
 
-    const tick = (now: number) => {
-      if (disposed) return
+    let contextLost = false
+    const scheduleFrame = () => {
+      if (disposed || contextLost || rafId !== 0) return
+      if (typeof document !== 'undefined' && document.hidden) return
       rafId = requestAnimationFrame(tick)
+    }
+
+    const tick = (now: number) => {
+      rafId = 0
+      if (disposed || contextLost) return
+      scheduleFrame()
       let dt = (now - prev) / 1000
       prev = now
       if (dt > 0.1) dt = 0.1
@@ -960,18 +973,59 @@ export function OrbGalleryStage({
       renderer.render(scene, camera)
     }
 
-    rafId = requestAnimationFrame(tick)
+    const onContextLost = (e: Event) => {
+      e.preventDefault()
+      contextLost = true
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+    }
+
+    const onContextRestored = () => {
+      if (disposed) return
+      contextLost = false
+      atlasTex.needsUpdate = true
+      fitCamera(true)
+      prev = performance.now()
+      scheduleFrame()
+    }
+
+    const onVisibilityChange = () => {
+      if (disposed || contextLost) return
+      if (document.hidden) {
+        if (rafId !== 0) {
+          cancelAnimationFrame(rafId)
+          rafId = 0
+        }
+      } else {
+        prev = performance.now()
+        scheduleFrame()
+      }
+    }
+
+    canvas.addEventListener('webglcontextlost', onContextLost)
+    canvas.addEventListener('webglcontextrestored', onContextRestored)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    scheduleFrame()
 
     return () => {
       disposed = true
-      cancelAnimationFrame(rafId)
+      if (rafId !== 0) cancelAnimationFrame(rafId)
       resizeObserver?.disconnect()
       window.removeEventListener('resize', onWindowResize)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      canvas.removeEventListener('webglcontextrestored', onContextRestored)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', endDrag)
       canvas.removeEventListener('pointercancel', endDrag)
       canvas.removeEventListener('pointerleave', onPointerLeave)
+      for (const im of pendingImages) {
+        im.onload = null
+        im.onerror = null
+      }
       geo.dispose()
       mat.dispose()
       for (const g of extraGeos) g.dispose()

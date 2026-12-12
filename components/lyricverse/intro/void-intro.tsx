@@ -160,10 +160,17 @@ export function VoidIntro() {
       context.globalAlpha = 1
     }
 
+    const schedule = () => {
+      if (cancelled || frame !== 0) return
+      if (typeof document !== 'undefined' && document.hidden) return
+      frame = requestAnimationFrame(tick)
+    }
+
     const tick = (now: number) => {
+      frame = 0
       if (cancelled) return
       render(now)
-      if (!reduceMotion) frame = requestAnimationFrame(tick)
+      if (!reduceMotion) schedule()
     }
 
     const handleResize = () => {
@@ -171,14 +178,28 @@ export function VoidIntro() {
       if (reduceMotion) render(performance.now())
     }
 
+    const handleVisibility = () => {
+      if (cancelled) return
+      if (document.hidden) {
+        if (frame !== 0) {
+          cancelAnimationFrame(frame)
+          frame = 0
+        }
+      } else {
+        schedule()
+      }
+    }
+
     resize()
-    frame = requestAnimationFrame(tick)
+    schedule()
     window.addEventListener('resize', handleResize)
+    document.addEventListener('visibilitychange', handleVisibility)
 
     return () => {
       cancelled = true
-      cancelAnimationFrame(frame)
+      if (frame !== 0) cancelAnimationFrame(frame)
       window.removeEventListener('resize', handleResize)
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [palette, reduceMotion])
 

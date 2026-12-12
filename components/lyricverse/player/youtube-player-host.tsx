@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Maximize2, Minimize2, PlaySquare } from 'lucide-react'
+import { Maximize2, Minimize2, PlaySquare, RotateCw } from 'lucide-react'
 import { registerYouTubePlayerHost } from '@/lib/lyricverse/playback/youtube-source'
-import { useSong, useSynchronizerSnapshot } from '@/lib/lyricverse/state'
+import { retryActiveYouTubeVideo } from '@/lib/lyricverse/session'
+import { updateUi, useSong, useSynchronizerSnapshot } from '@/lib/lyricverse/state'
 
 /**
  * Keeps the official YouTube embedded player mounted and visible inside the
@@ -15,6 +16,7 @@ export function YouTubePlayerHost() {
   const snap = useSynchronizerSnapshot()
   const slotRef = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)
+  const [retrying, setRetrying] = useState(false)
 
   const isYouTube = song.origin === 'youtube' || snap.activeKind === 'youtube'
 
@@ -31,6 +33,17 @@ export function YouTubePlayerHost() {
 
   const videoTitle = snap.youtubeVideo?.title || song.title
   const channel = snap.youtubeVideo?.channelTitle || song.artist
+  const playerError = snap.error
+
+  async function handleRetry() {
+    if (retrying) return
+    setRetrying(true)
+    try {
+      await retryActiveYouTubeVideo()
+    } finally {
+      setRetrying(false)
+    }
+  }
 
   return (
     <aside
@@ -55,10 +68,36 @@ export function YouTubePlayerHost() {
       </div>
 
       {/* Persistent non-hidden iframe host owned exclusively by YT.Player */}
-      <div
-        ref={slotRef}
-        className={`w-full bg-black ${compact ? 'aspect-video h-28' : 'aspect-video'}`}
-      />
+      <div className={`relative w-full bg-black ${compact ? 'aspect-video h-28' : 'aspect-video'}`}>
+        <div ref={slotRef} className="size-full" />
+
+        {playerError && (
+          <div
+            role="alert"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-void-black/92 p-3 text-center"
+          >
+            <p className="line-clamp-3 text-xs leading-relaxed text-red-200">{playerError}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void handleRetry()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-stellar-white px-3 py-1 text-[11px] font-medium text-void-black transition hover:bg-star-glow disabled:opacity-50"
+              >
+                <RotateCw className="size-3" aria-hidden="true" />
+                <span>{retrying ? 'Retrying...' : 'Retry'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void updateUi({ sheetOpen: true })}
+                className="rounded-full border border-white/20 px-3 py-1 text-[11px] text-stellar-white/85 transition hover:border-star-glow hover:text-stellar-white"
+              >
+                Sources
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-stellar-white/65">
         <span className="truncate">{channel || 'Official YouTube Embed'}</span>

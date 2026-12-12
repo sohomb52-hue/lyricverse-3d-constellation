@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
+import { errorRecoveryManager, type NormalizedRecoveryError } from '@/lib/lyricverse/error-recovery'
 import { enterDemo, setVolume } from '@/lib/lyricverse/session'
 import { updateUi, useUiState, type UiState } from '@/lib/lyricverse/state'
 import { AuthProvider, useAuth } from './auth/auth-context'
@@ -13,6 +14,65 @@ import { YouTubePlayerHost } from './player/youtube-player-host'
 import { MediaSheet } from './sheets/media-sheet'
 import { SettingsSheet } from './sheets/settings-sheet'
 import { SyncDebugPanel } from './debug/sync-debug-panel'
+
+interface BoundaryProps {
+  children: ReactNode
+  fallbackTitle?: string
+  onReset?: () => void
+}
+
+interface BoundaryState {
+  hasError: boolean
+  message: string
+}
+
+class SafeRenderBoundary extends Component<BoundaryProps, BoundaryState> {
+  state: BoundaryState = { hasError: false, message: '' }
+
+  static getDerivedStateFromError(error: Error): BoundaryState {
+    return {
+      hasError: true,
+      message: error?.message || 'An unexpected display error occurred.',
+    }
+  }
+
+  componentDidCatch(error: Error) {
+    errorRecoveryManager.report(error, {
+      source: 'react-boundary',
+      fallback: 'The cosmic visualizer encountered an issue. You can retry safely.',
+    })
+  }
+
+  private handleReset = () => {
+    this.setState({ hasError: false, message: '' })
+    this.props.onReset?.()
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-void-black/95 p-6 text-center text-stellar-white">
+          <div className="flex max-w-md flex-col items-center gap-3 rounded-2xl border border-star-glow/20 bg-deep-navy/85 p-6 shadow-2xl">
+            <h2 className="font-heading text-2xl font-normal">
+              {this.props.fallbackTitle ?? 'Display paused to recover'}
+            </h2>
+            <p className="text-sm leading-relaxed text-stellar-white/70">
+              {this.state.message || 'Please retry to restore the visualizer. Your music and lyrics are preserved.'}
+            </p>
+            <button
+              type="button"
+              onClick={this.handleReset}
+              className="rounded-full bg-stellar-white px-5 py-2 text-sm font-medium text-void-black transition hover:bg-star-glow"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 export function LyricverseApp() {
   return (
@@ -26,6 +86,26 @@ export function LyricverseApp() {
 function LyricverseShell() {
   const ui = useUiState()
   const palette = PALETTES[ui.theme]
+  const [globalAlert, setGlobalAlert] = useState<NormalizedRecoveryError | null>(null)
+
+  useEffect(() => {
+    const uninstallHandlers = errorRecoveryManager.installGlobalHandlers()
+    const unsubscribe = errorRecoveryManager.subscribe((err) => {
+      if (err.code !== 'CANCELLED') {
+        setGlobalAlert(err)
+      }
+    })
+    return () => {
+      unsubscribe()
+      uninstallHandlers()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!globalAlert) return
+    const timer = window.setTimeout(() => setGlobalAlert(null), 7000)
+    return () => window.clearTimeout(timer)
+  }, [globalAlert])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -43,7 +123,26 @@ function LyricverseShell() {
 
   return (
     <main className="relative h-dvh w-full overflow-hidden" style={{ backgroundColor: palette.backdrop }}>
-      {ui.phase === 'intro' ? <VoidIntro /> : <Experience />}
+      <SafeRenderBoundary fallbackTitle="Stage recovery">
+        {ui.phase === 'intro' ? <VoidIntro /> : <Experience />}
+      </SafeRenderBoundary>
+
+      {globalAlert && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-4 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-amber-300/30 bg-void-black/95 px-4 py-2.5 text-xs text-stellar-white shadow-2xl"
+        >
+          <span className="flex-1 leading-relaxed text-amber-100/95">{globalAlert.userMessage}</span>
+          <button
+            type="button"
+            onClick={() => setGlobalAlert(null)}
+            className="shrink-0 rounded-full border border-white/20 px-2.5 py-0.5 text-[11px] text-stellar-white/80 hover:border-white/45 hover:text-stellar-white"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
     </main>
   )
 }
@@ -100,7 +199,9 @@ function PreferencesSync() {
           await setVolume(data.preferences.volume)
         }
       } catch (error) {
-        console.error('Could not load saved preferences:', error)
+        if (process.env.NODE_ENV === 'development') {
+          console.error('Could not load saved preferences:', error)
+        }
       }
     })()
 
@@ -138,7 +239,9 @@ function PreferencesSync() {
           }),
         })
       } catch (error) {
-        console.error('Could not save preferences:', error)
+        if (process.env.NODE_ENV === 'development') {
+          console.error('Could not save preferences:', error)
+        }
       }
     }, 600)
 
@@ -162,7 +265,9 @@ function PreferencesSync() {
 function Experience() {
   return (
     <>
-      <CosmosCanvas />
+      <SafeRenderBoundary fallbackTitle="Star-chart canvas paused">
+        <CosmosCanvas />
+      </SafeRenderBoundary>
       <YouTubePlayerHost />
       <LyricHud />
       <PlayerControls />
