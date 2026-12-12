@@ -1,3 +1,5 @@
+import type { LanguageDetectionResult } from '@/src/engines/lyrics/LyricsLanguageDetector'
+
 export type ConstellationMode = 'sequential' | 'organic' | 'wave' | 'galaxy'
 
 export type ThemeId =
@@ -98,6 +100,7 @@ export interface Song {
   durationSec: number | null
   thumbnailUrl?: string
   youtubeVideo?: YouTubeVideoMetadata
+  languageDetection?: LanguageDetectionResult
   lines: LyricLine[]
   words: WordRecord[]
   /** Present only when the lyric source annotates song sections. */

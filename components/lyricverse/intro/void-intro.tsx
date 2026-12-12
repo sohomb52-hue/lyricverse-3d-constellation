@@ -228,19 +228,35 @@ export function VoidIntro() {
         <button
           type="button"
           onClick={() => handleStartDemo('logo-enter-click')}
-          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap font-sans text-sm font-semibold tracking-[0.18em] text-stellar-white transition hover:opacity-85 focus-visible:outline-2 focus-visible:outline-star-glow"
+          className="group flex shrink-0 items-center gap-3 whitespace-nowrap font-sans text-sm font-semibold tracking-[0.22em] text-stellar-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-star-glow"
         >
           <svg
-            viewBox="0 0 24 24"
+            viewBox="0 0 32 32"
             fill="none"
-            stroke={palette.accent}
-            strokeWidth="1.5"
             aria-hidden="true"
-            className="size-5 shrink-0"
+            className="size-7 shrink-0 transition-transform duration-500 group-hover:rotate-12"
           >
-            <circle cx="12" cy="12" r="8.7" />
-            <ellipse cx="12" cy="12" rx="3.6" ry="8.7" />
-            <path d="M3.6 9.3h16.8M3.6 14.7h16.8" />
+            {/* Outer celestial orbit ring */}
+            <circle cx="16" cy="16" r="13.2" stroke={palette.accent} strokeOpacity="0.45" strokeWidth="1" />
+            {/* Tilted elliptical ecliptic arc */}
+            <ellipse
+              cx="16"
+              cy="16"
+              rx="13.5"
+              ry="5.2"
+              transform="rotate(-26 16 16)"
+              stroke={palette.accent}
+              strokeWidth="1.25"
+            />
+            {/* Inner astrolabe meridian arc */}
+            <circle cx="16" cy="16" r="6.4" stroke={palette.chorus} strokeOpacity="0.32" strokeWidth="0.9" strokeDasharray="2 2.5" />
+            {/* Four-point Vesper star flare */}
+            <path
+              d="M16 6.8L17.9 14.1L25.2 16L17.9 17.9L16 25.2L14.1 17.9L6.8 16L14.1 14.1L16 6.8Z"
+              fill={palette.chorus}
+            />
+            {/* Orbital satellite star node */}
+            <circle cx="26.2" cy="10.4" r="1.5" fill={palette.accent} />
           </svg>
           <span>{TITLE}</span>
         </button>
@@ -299,12 +315,21 @@ export function VoidIntro() {
           ref={sideRef}
           className="relative z-20 order-5 px-[clamp(20px,3.4vw,52px)] pt-4 pb-8 min-[901px]:pointer-events-auto min-[901px]:col-2 min-[901px]:max-w-[420px] min-[901px]:justify-self-end min-[901px]:px-0 min-[901px]:pt-0 min-[901px]:pb-0"
         >
-          <figure className="m-0">
-            <blockquote className="m-0 font-serif text-[clamp(17px,1.35vw,21px)] leading-[1.42] italic text-stellar-white/88">
-              {'“Music gives a soul to the universe, wings to the mind, flight to the imagination, and life to everything.”'}
+          <figure className="m-0 border-l border-white/15 pl-4">
+            <blockquote
+              className="m-0 font-serif text-[clamp(17px,1.4vw,22px)] leading-[1.42] italic text-stellar-white/95"
+              style={{
+                textShadow: `0 0 22px ${hexToRgba(palette.accent, 0.34)}, 0 0 8px ${hexToRgba(palette.chorus, 0.2)}`,
+              }}
+            >
+              {'“Music expresses that which cannot be said and on which it is impossible to be silent.”'}
             </blockquote>
-            <figcaption className="mt-2 font-sans text-[11px] font-medium tracking-[0.2em] uppercase text-stellar-white/55">
-              {'— Plato'}
+            <figcaption
+              className="mt-2.5 flex items-center gap-2 font-sans text-[11px] font-medium tracking-[0.2em] uppercase"
+              style={{ color: palette.accent }}
+            >
+              <span aria-hidden="true" className="inline-block h-px w-4" style={{ backgroundColor: palette.accent }} />
+              <span>{'Victor Hugo'}</span>
             </figcaption>
           </figure>
 

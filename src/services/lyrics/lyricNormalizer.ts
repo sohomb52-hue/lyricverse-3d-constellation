@@ -1,3 +1,8 @@
+import {
+  detectLyricsLanguage,
+  type LanguageDetectionResult,
+  type LanguageSelection,
+} from '@/src/engines/lyrics/LyricsLanguageDetector'
 import type { LyricTrack, LyricWord } from './lyricProvider'
 
 const LINE_STAMP = /\[(\d{1,3}):(\d{1,2})(?:[.,:](\d{1,3}))?\]/g
@@ -10,6 +15,7 @@ export interface NormalizationResult {
   track: LyricTrack | null
   failedWordCount: number
   errors: string[]
+  languageDetection?: LanguageDetectionResult
 }
 
 function parseStampParts(minStr: string, secStr: string, fracStr?: string): number {
@@ -72,6 +78,7 @@ export function normalizeLyrics(input: {
   duration?: number | null
   rawSyncedLyrics?: string
   rawWords?: Partial<LyricWord>[]
+  languageOverride?: LanguageSelection
 }): NormalizationResult {
   const errors: string[] = []
   let failedWordCount = 0
@@ -110,6 +117,10 @@ export function normalizeLyrics(input: {
 
     validated.sort((a, b) => a.startTime - b.startTime)
     const inferredDuration = Math.max(rawDuration, validated[validated.length - 1].endTime)
+    const languageDetection = detectLyricsLanguage(
+      validated.map((w) => w.text).join(' '),
+      input.languageOverride ?? 'auto',
+    )
     return {
       track: {
         trackId: input.trackId,
@@ -117,10 +128,12 @@ export function normalizeLyrics(input: {
         artist,
         duration: inferredDuration,
         timestampType: 'word',
+        languageDetection,
         words: validated,
       },
       failedWordCount,
       errors,
+      languageDetection,
     }
   }
 
@@ -322,6 +335,7 @@ export function normalizeLyrics(input: {
       }
     }
     const inferredDuration = Math.max(rawDuration, parsedEnhancedWords[parsedEnhancedWords.length - 1].endTime)
+    const languageDetection = detectLyricsLanguage(source, input.languageOverride ?? 'auto')
     return {
       track: {
         trackId: input.trackId,
@@ -331,10 +345,12 @@ export function normalizeLyrics(input: {
         ...(detectedBy ? { by: detectedBy } : {}),
         duration: inferredDuration,
         timestampType: 'word',
+        languageDetection,
         words: parsedEnhancedWords,
       },
       failedWordCount,
       errors,
+      languageDetection,
     }
   }
 
@@ -388,6 +404,7 @@ export function normalizeLyrics(input: {
   }
 
   const inferredDuration = Math.max(rawDuration, lineWords[lineWords.length - 1].endTime)
+  const languageDetection = detectLyricsLanguage(source, input.languageOverride ?? 'auto')
   return {
     track: {
       trackId: input.trackId,
@@ -397,10 +414,12 @@ export function normalizeLyrics(input: {
       ...(detectedBy ? { by: detectedBy } : {}),
       duration: inferredDuration,
       timestampType: 'line',
+      languageDetection,
       words: lineWords,
     },
     failedWordCount,
     errors,
+    languageDetection,
   }
 }
 

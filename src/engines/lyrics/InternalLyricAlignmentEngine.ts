@@ -6,6 +6,8 @@ import type {
   WordRecord,
   WordTimingEntry,
 } from './types'
+import { detectLyricsLanguage, type LanguageSelection } from './LyricsLanguageDetector'
+import { tokenizeLyricLine } from './MultilingualWordTokenizer'
 
 export interface RecognizedSpeechWord {
   text: string
@@ -39,10 +41,21 @@ let cachedTranscriberPromise: Promise<unknown> | null = null
  * preserving punctuation, line numbers (`lineId`), and exact chronological order.
  * Does NOT require LRC or SRT timestamps.
  */
-export function parsePlainLyrics(lyricsText: string): WordTimingEntry[] {
+export function parsePlainLyrics(
+  lyricsText: string,
+  languageOverride: LanguageSelection = 'auto',
+): WordTimingEntry[] {
   const rawLines = lyricsText.split(/\r?\n/)
   const entries: WordTimingEntry[] = []
   let lineId = 0
+
+  const effectiveOverride =
+    languageOverride !== 'auto'
+      ? languageOverride
+      : (() => {
+          const detected = detectLyricsLanguage(lyricsText, 'auto')
+          return detected.language === 'unknown' ? 'auto' : (detected.language as LanguageSelection)
+        })()
 
   for (const rawLine of rawLines) {
     const trimmed = rawLine.trim()
@@ -51,7 +64,8 @@ export function parsePlainLyrics(lyricsText: string): WordTimingEntry[] {
     if (/^\[(?:verse|chorus|bridge|intro|outro|pre-chorus|hook|instrumental).*\]$/i.test(trimmed)) {
       continue
     }
-    const tokens = trimmed.split(/\s+/).filter(Boolean)
+    const tokenized = tokenizeLyricLine(trimmed, effectiveOverride)
+    const tokens = tokenized.tokens
     if (tokens.length === 0) continue
 
     lineId++
@@ -110,7 +124,7 @@ export async function preprocessAudioTo16kMono(file: File): Promise<{
 }
 
 function normalizeToken(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9']+/g, '')
+  return value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}']+/gu, '')
 }
 
 function tokenSimilarity(a: string, b: string): number {

@@ -1,4 +1,13 @@
 import type { LyricLine, Song, SongSection, WordRecord } from '@/lib/lyricverse/types'
+import {
+  detectLyricsLanguage,
+  type LanguageDetectionResult,
+  type LanguageSelection,
+} from '@/src/engines/lyrics/LyricsLanguageDetector'
+import {
+  estimateMultilingualWordWeight,
+  tokenizeLyricLine,
+} from '@/src/engines/lyrics/MultilingualWordTokenizer'
 import { normalizeLyrics, validateSingleWord } from './lyricNormalizer'
 
 export interface LyricWord {
@@ -18,6 +27,7 @@ export interface LyricTrack {
   by?: string
   duration: number
   timestampType: 'word' | 'line'
+  languageDetection?: LanguageDetectionResult
   words: LyricWord[]
 }
 
@@ -88,6 +98,7 @@ export function toEngineSong(
     origin?: Song['origin']
     sections?: SongSection[]
     burstLineIds?: Set<number>
+    languageOverride?: LanguageSelection
   },
 ): Song {
   const lineGroups = new Map<number, LyricWord[]>()
@@ -98,6 +109,25 @@ export function toEngineSong(
   }
 
   const sortedLineIds = [...lineGroups.keys()].sort((a, b) => a - b)
+  const rawJoinedText = sortedLineIds
+    .map((id) => (lineGroups.get(id) ?? []).map((w) => w.text).join(' '))
+    .join('\n')
+
+  const effectiveOverride =
+    options?.languageOverride ??
+    (track.languageDetection?.overrideApplied && track.languageDetection.language !== 'unknown'
+      ? (track.languageDetection.language as LanguageSelection)
+      : 'auto')
+  const languageDetection =
+    options?.languageOverride && options.languageOverride !== 'auto'
+      ? detectLyricsLanguage(rawJoinedText, options.languageOverride)
+      : track.languageDetection ?? detectLyricsLanguage(rawJoinedText, effectiveOverride)
+
+  const songLanguagePref: LanguageSelection =
+    languageDetection.overrideApplied && languageDetection.language !== 'unknown'
+      ? (languageDetection.language as LanguageSelection)
+      : 'auto'
+
   const lines: LyricLine[] = []
   const words: WordRecord[] = []
 
@@ -127,18 +157,28 @@ export function toEngineSong(
         })
       }
     } else {
-      // Standard line-level LRC: pace each word sequentially across the active singing span
-      // using syllable + punctuation cadence so stars stay tight with vocal phrasing.
-      const tokens = lineText.split(/\s+/).filter(Boolean)
+      // Standard line-level LRC: segment words per line language/script and pace them
+      // across the line singing span using multilingual syllable + mora weights.
+      const tokenized = tokenizeLyricLine(lineText, songLanguagePref)
+      const segments =
+        tokenized.segments.length > 0
+          ? tokenized.segments
+          : lineText
+              .split(/\s+/)
+              .filter(Boolean)
+              .map((text) => ({ text, language: languageDetection.language }))
+
       const availableSpan = Math.max(lineEnd - lineStart, 0.28)
-      const breathGap = availableSpan > 1.8 ? Math.min(0.38, availableSpan * 0.1) : Math.min(0.06, availableSpan * 0.08)
-      const maxNaturalSpan = Math.max(1.6, tokens.length * 0.56)
-      const vocalSpan = Math.max(0.24, Math.min(availableSpan - breathGap, maxNaturalSpan))
-      const weights = tokens.map((token) => estimateSyllables(token) + (/[,.!?;:]$/.test(token) ? 0.55 : 0))
+      const breathGap =
+        availableSpan > 1.8 ? Math.min(0.38, availableSpan * 0.1) : Math.min(0.06, availableSpan * 0.08)
+      const weights = segments.map((seg) => estimateMultilingualWordWeight(seg.text, seg.language))
       const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1
+      // Scale natural vocal span by phonological weight so Japanese/Indic phrases aren't compressed too fast
+      const maxNaturalSpan = Math.max(1.8, Math.max(segments.length * 0.56, totalWeight * 0.34))
+      const vocalSpan = Math.max(0.24, Math.min(availableSpan - breathGap, maxNaturalSpan))
       let cursor = lineStart
 
-      for (let k = 0; k < tokens.length; k++) {
+      for (let k = 0; k < segments.length; k++) {
         const portion = (vocalSpan * weights[k]) / totalWeight
         const start = Math.round(cursor * 1000) / 1000
         cursor += portion
@@ -146,7 +186,7 @@ export function toEngineSong(
         words.push({
           index: words.length,
           lineIndex,
-          text: tokens[k],
+          text: segments[k].text,
           start,
           end,
           confidence: 0.72,
@@ -166,24 +206,19 @@ export function toEngineSong(
     discoveryState: track.timestampType === 'word' ? 'WORD_TIMING' : 'LINE_TIMING',
     timestampType: track.timestampType,
     durationSec: track.duration > 0 ? track.duration : null,
+    languageDetection,
     lines,
     words,
     sections: options?.sections,
   }
 }
 
-function estimateSyllables(token: string): number {
-  const clean = token.toLowerCase().replace(/[^a-z]/g, '')
-  if (!clean) return 1
-  const groups = clean.match(/[aeiouy]+/g)
-  return Math.max(1, groups ? groups.length : 1)
-}
-
 function normalizeText(value: string): string {
   return value
+    .normalize('NFC')
     .toLowerCase()
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }

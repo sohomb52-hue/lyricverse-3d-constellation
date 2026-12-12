@@ -16,6 +16,11 @@ import { updateUi, usePlaybackState, useSynchronizerSnapshot, useUiState } from 
 import { parseYouTubeUrl } from '@/lib/lyricverse/youtube-url'
 import { automaticLyricAlignmentEngine } from '@/src/engines/lyrics/AutomaticLyricAlignmentEngine'
 import { buildSongFromTimedWords, parsePlainLyrics } from '@/src/engines/lyrics/InternalLyricAlignmentEngine'
+import {
+  LANGUAGE_DISPLAY_NAMES,
+  LANGUAGE_SELECTOR_OPTIONS,
+  type LanguageSelection,
+} from '@/src/engines/lyrics/LyricsLanguageDetector'
 import { LrcParseError, parseLrc } from '@/src/engines/lyrics/LyricParser'
 import {
   youtubeLyricDiscoveryEngine,
@@ -47,6 +52,7 @@ interface SheetDraftState {
   title: string
   artist: string
   lrcText: string
+  lrcLanguage: LanguageSelection
   lrcFileName: string | null
   lrcSource: 'user' | 'auto' | null
   ytDiscovery: YouTubeDiscoveryResult | null
@@ -62,6 +68,7 @@ const sessionDraft: SheetDraftState = {
   title: '',
   artist: '',
   lrcText: '',
+  lrcLanguage: 'auto',
   lrcFileName: null,
   lrcSource: null,
   ytDiscovery: null,
@@ -101,6 +108,7 @@ function MediaSheetPanel() {
   const [title, setTitle] = useState(() => sessionDraft.title)
   const [artist, setArtist] = useState(() => sessionDraft.artist)
   const [lrcText, setLrcText] = useState(() => sessionDraft.lrcText)
+  const [lrcLanguage, setLrcLanguage] = useState<LanguageSelection>(() => sessionDraft.lrcLanguage)
   const [lrcFileName, setLrcFileName] = useState<string | null>(() => sessionDraft.lrcFileName)
   const [lrcSource, setLrcSource] = useState<'user' | 'auto' | null>(() => sessionDraft.lrcSource)
   const [lrcSearching, setLrcSearching] = useState(false)
@@ -120,6 +128,7 @@ function MediaSheetPanel() {
   const titleId = useId()
   const artistId = useId()
   const lrcTextId = useId()
+  const lrcLangId = useId()
 
   const close = useCallback(() => {
     void updateUi({ sheetOpen: false })
@@ -131,11 +140,12 @@ function MediaSheetPanel() {
     sessionDraft.title = title
     sessionDraft.artist = artist
     sessionDraft.lrcText = lrcText
+    sessionDraft.lrcLanguage = lrcLanguage
     sessionDraft.lrcFileName = lrcFileName
     sessionDraft.lrcSource = lrcSource
     sessionDraft.ytDiscovery = ytDiscovery
     sessionDraft.lrcCandidates = lrcCandidates
-  }, [youtubeUrl, title, artist, lrcText, lrcFileName, lrcSource, ytDiscovery, lrcCandidates])
+  }, [youtubeUrl, title, artist, lrcText, lrcLanguage, lrcFileName, lrcSource, ytDiscovery, lrcCandidates])
 
   // Probe audio duration automatically when a local audio file is chosen
   useEffect(() => {
@@ -178,6 +188,7 @@ function MediaSheetPanel() {
         title: title.trim() || 'Untitled track',
         artist: artist.trim(),
         durationSec: audioDurationSec ?? playback.duration,
+        languageOverride: lrcLanguage,
       })
       return { song: parsed, error: null as string | null }
     } catch (err) {
@@ -186,13 +197,13 @@ function MediaSheetPanel() {
         error: err instanceof LrcParseError ? err.message : 'Could not parse LRC timestamps.',
       }
     }
-  }, [lrcText, title, artist, audioDurationSec, playback.duration])
+  }, [lrcText, lrcLanguage, title, artist, audioDurationSec, playback.duration])
 
   // Sync manual fallback words only when user explicitly expands it
   useEffect(() => {
     if (!showManualFallback) return
     const stripped = lrcText.replace(/\[\d{1,3}:\d{2}(?:[.,:]\d{1,3})?\]|<\d{1,3}:\d{2}(?:[.,:]\d{1,3})?>/g, '')
-    const parsed = parsePlainLyrics(stripped)
+    const parsed = parsePlainLyrics(stripped, lrcLanguage)
     setManualWords((prev) => {
       if (parsed.length === 0) return []
       return parsed.map((entry, idx) => {
@@ -208,7 +219,7 @@ function MediaSheetPanel() {
         return entry
       })
     })
-  }, [lrcText, showManualFallback])
+  }, [lrcText, lrcLanguage, showManualFallback])
 
   async function handleYouTubeSubmit(tokenOverride?: string | null) {
     setYtError(null)
@@ -273,6 +284,7 @@ function MediaSheetPanel() {
             discovery.video.channelTitle,
           durationSec: discovery.video.durationSec,
           origin: 'youtube',
+          languageOverride: lrcLanguage,
         })
       } catch (err) {
         setError(err instanceof LrcParseError ? err.message : 'Invalid LRC lyrics.')
@@ -338,7 +350,7 @@ function MediaSheetPanel() {
             setLrcSource('auto')
             const acquired = selectMatchedCandidate(best)
             if (acquired.track) {
-              const engineSong = toEngineSong(acquired.track, { origin: 'youtube' })
+              const engineSong = toEngineSong(acquired.track, { origin: 'youtube', languageOverride: lrcLanguage })
               const timingMethod: TimingMethod = acquired.track.timestampType === 'word' ? 'lrc-word' : 'lrc-line'
               await applyLrcToActiveSource(engineSong, {
                 closeSheet: true,
@@ -419,6 +431,7 @@ function MediaSheetPanel() {
         title: title.trim() || file.name.replace(/\.[^.]+$/, ''),
         artist: artist.trim(),
         durationSec: audioDurationSec ?? playback.duration,
+        languageOverride: lrcLanguage,
       })
       if (!title.trim() && parsed.title && parsed.title !== 'Untitled track') {
         setTitle(parsed.title)
@@ -452,6 +465,7 @@ function MediaSheetPanel() {
         artist: artist.trim(),
         durationSec: audioDurationSec ?? playback.duration,
         origin: selectedFile ? 'audio' : youtubeUrl.trim() || playback.kind === 'youtube' ? 'youtube' : 'lrc',
+        languageOverride: lrcLanguage,
       })
     } catch (err) {
       setError(err instanceof LrcParseError ? err.message : 'Invalid LRC format.')
@@ -536,6 +550,7 @@ function MediaSheetPanel() {
         artist: artist.trim(),
         durationSec: audioDurationSec,
         origin: 'audio',
+        languageOverride: lrcLanguage,
       })
     } catch (err) {
       setError(err instanceof LrcParseError ? err.message : 'Invalid LRC format.')
@@ -583,6 +598,7 @@ function MediaSheetPanel() {
         ? manualWords
         : parsePlainLyrics(
             lrcText.replace(/\[\d{1,3}:\d{2}(?:[.,:]\d{1,3})?\]|<\d{1,3}:\d{2}(?:[.,:]\d{1,3})?>/g, ''),
+            lrcLanguage,
           )
     const draftSong = buildSongFromTimedWords({
       id: `audio-${selectedFile.name}-${selectedFile.size}`,
@@ -683,6 +699,7 @@ function MediaSheetPanel() {
           artist: item.artist,
           durationSec: audioDurationSec ?? playback.duration,
           origin: selectedFile ? 'audio' : 'youtube',
+          languageOverride: lrcLanguage,
         })
         if (selectedFile) {
           await attachAudioWithSong({
@@ -938,13 +955,47 @@ function MediaSheetPanel() {
               <label htmlFor={lrcTextId} className="text-sm font-medium text-stellar-white/85">
                 2. Paste or edit .lrc lyrics
               </label>
-              <span className="text-xs text-star-glow/90 tabular-nums">
-                {lrcPreview.song
-                  ? `${lrcPreview.song.timestampType === 'word' ? 'Exact Word LRC' : 'Line LRC (Approx pacing)'} · ${lrcPreview.song.words.length} words · ${lrcPreview.song.lines.length} lines`
-                  : lrcText.trim()
-                    ? 'Invalid or missing LRC timestamps'
-                    : 'Supports [mm:ss.xx], [ti:], [ar:], [al:], [by:], [offset:]'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-star-glow/90 tabular-nums">
+                  {lrcPreview.song
+                    ? (() => {
+                        const det = lrcPreview.song.languageDetection
+                        const langTag = det
+                          ? det.uncertain
+                            ? 'Uncertain language (fallback active)'
+                            : det.isMultilingual
+                              ? `${det.detectedLanguages.slice(0, 2).map((l) => LANGUAGE_DISPLAY_NAMES[l]).join(' + ')}`
+                              : LANGUAGE_DISPLAY_NAMES[det.language]
+                          : null
+                        const timingLabel =
+                          lrcPreview.song.timestampType === 'word'
+                            ? 'Exact Word LRC'
+                            : 'Line LRC (Approx)'
+                        return `${langTag ? `${langTag} · ` : ''}${timingLabel} · ${lrcPreview.song.words.length} words`
+                      })()
+                    : lrcText.trim()
+                      ? 'Invalid or missing LRC timestamps'
+                      : 'Supports [mm:ss.xx], Hindi, বাংলা, Español, 日本語, English'}
+                </span>
+                <label htmlFor={lrcLangId} className="sr-only">
+                  Lyrics language
+                </label>
+                <select
+                  id={lrcLangId}
+                  value={lrcLanguage}
+                  aria-label="Lyrics language"
+                  onChange={(event) => {
+                    setLrcLanguage(event.target.value as LanguageSelection)
+                  }}
+                  className="rounded-lg border border-star-glow/25 bg-void-black/85 px-2.5 py-1 text-xs text-stellar-white transition hover:border-star-glow/55 focus-visible:border-star-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-star-glow/40"
+                >
+                  {LANGUAGE_SELECTOR_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value} className="bg-void-black text-stellar-white">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <textarea
               id={lrcTextId}
