@@ -212,7 +212,7 @@ const track2 = buildBeatLockedTimeline(TRACK_2_STANZAS, 1, TRACK_2_BAR_SECONDS)
 export const DEMO_SONG: Song = {
   id: 'demo-orbit-of-small-lights',
   title: 'Orbit of Small Lights',
-  artist: 'LYRICVERSE Demo I',
+  artist: 'VESPERA Demo I',
   origin: 'demo',
   timing: 'authored',
   timingMethod: 'demo-timing',
@@ -220,6 +220,7 @@ export const DEMO_SONG: Song = {
   timestampType: 'word',
   failedWordCount: 0,
   durationSec: track1.totalDuration,
+  thumbnailUrl: '/assets/covers/orbit-lights.jpg',
   lines: track1.lines,
   words: track1.words,
   sections: track1.sections,
@@ -228,7 +229,7 @@ export const DEMO_SONG: Song = {
 export const DEMO_SONG_TWO: Song = {
   id: 'demo-aether-drift',
   title: 'Aether Drift',
-  artist: 'LYRICVERSE Demo II',
+  artist: 'VESPERA Demo II',
   origin: 'demo',
   timing: 'authored',
   timingMethod: 'demo-timing',
@@ -236,6 +237,7 @@ export const DEMO_SONG_TWO: Song = {
   timestampType: 'word',
   failedWordCount: 0,
   durationSec: track2.totalDuration,
+  thumbnailUrl: '/assets/covers/aether-drift.jpg',
   lines: track2.lines,
   words: track2.words,
   sections: track2.sections,

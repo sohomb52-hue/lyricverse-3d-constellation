@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { useReducedMotion } from '../hooks/use-reduced-motion'
 import { OrbGalleryStage, type OrbHoverInfo } from './OrbGalleryStage'
 
-const TITLE = 'LYRICVERSE'
+const TITLE = 'VESPERA'
 const BACKGROUND_STARS = 180
 
 interface BackgroundStar {
@@ -41,7 +41,7 @@ export function VoidIntro() {
   const clearanceRefs = useMemo(() => [navRef, hintRef, leadRef, sideRef], [])
 
   useEffect(() => {
-    console.log('[LYRICVERSE] VoidIntro mounted with OrbGallery landing stage', {
+    console.log('[VESPERA] VoidIntro mounted with OrbGallery landing stage', {
       hasButtonElement: Boolean(enterButtonRef.current),
       phase: ui.phase,
       theme: ui.theme,

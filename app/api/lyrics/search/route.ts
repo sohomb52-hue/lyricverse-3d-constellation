@@ -64,7 +64,7 @@ export async function GET(request: Request) {
 
     const upstream = await fetch(`${LRCLIB_SEARCH}?${lrclibParams.toString()}`, {
       headers: {
-        'User-Agent': 'LYRICVERSE/1.0 (https://lyricverse.app)',
+        'User-Agent': 'VESPERA/1.0 (https://vespera.app)',
         Accept: 'application/json',
       },
       signal: AbortSignal.timeout(8000),

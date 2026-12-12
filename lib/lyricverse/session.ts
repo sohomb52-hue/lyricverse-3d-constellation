@@ -126,6 +126,7 @@ export async function attachYouTubeVideo(input: {
     const preSong: Song = {
       ...input.song,
       origin: 'youtube',
+      thumbnailUrl: input.song.thumbnailUrl || input.video.thumbnailUrl,
       youtubeVideo: input.video,
       timingMethod: input.timingMethod,
       alignmentStatus: input.alignmentStatus,
@@ -214,6 +215,7 @@ export async function attachAudioWithSong(input: {
     const finalSong: Song = {
       ...input.song,
       origin: 'audio',
+      thumbnailUrl: input.song.thumbnailUrl || '/assets/covers/cosmos-prism.jpg',
       timingMethod: input.timingMethod,
       alignmentStatus: input.alignmentStatus,
       discoveryState: input.song.discoveryState ?? 'WORD_TIMING',
@@ -274,9 +276,14 @@ export async function applyLrcToActiveSource(
       : lrcSong.durationSec
 
   const currentSong = lyricSynchronizer.getSnapshot()
+  const fallbackCover = source.kind === 'audio' ? '/assets/covers/cosmos-prism.jpg' : undefined
   const finalSong: Song = {
     ...lrcSong,
     origin: source.kind === 'youtube' ? 'youtube' : source.kind === 'audio' ? 'audio' : 'lrc',
+    thumbnailUrl:
+      lrcSong.thumbnailUrl ||
+      currentSong.youtubeVideo?.thumbnailUrl ||
+      fallbackCover,
     youtubeVideo: currentSong.youtubeVideo ?? lrcSong.youtubeVideo,
     timingMethod: lrcSong.timingMethod ?? (lrcSong.timestampType === 'word' ? 'lrc-word' : 'lrc-line'),
     alignmentStatus: 'aligned',
@@ -313,6 +320,7 @@ export async function updateActiveSongTimings(
   const durationSec = source?.duration() ?? song.durationSec
   const finalSong: Song = {
     ...song,
+    thumbnailUrl: song.thumbnailUrl || (source?.kind === 'audio' ? '/assets/covers/cosmos-prism.jpg' : undefined),
     timingMethod: meta.timingMethod,
     alignmentStatus: meta.alignmentStatus,
     durationSec,

@@ -9,7 +9,7 @@ import {
 import { cleanTrackMetadata, parseYouTubeUrl } from '@/lib/lyricverse/youtube-url'
 
 const NO_TRANSCRIPT_MESSAGE =
-  "We couldn't find an authorised transcript for this video. You can still use LYRICVERSE with an audio file and lyrics you have permission to process."
+  "We couldn't find an authorised transcript for this video. You can still use VESPERA with an audio file and lyrics you have permission to process."
 
 const REQUEST_TIMEOUT_MS = 9000
 

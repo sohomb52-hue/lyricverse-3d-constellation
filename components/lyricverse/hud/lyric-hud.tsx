@@ -39,7 +39,7 @@ export function LyricHud() {
         <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2.5 rounded-2xl border border-white/15 bg-void-black/92 px-5 py-4 text-sm text-stellar-white/85 shadow-xl">
           <p className="leading-relaxed">
             {isYouTubeMissingTranscript
-              ? "We couldn't find an authorised transcript for this video. You can still use LYRICVERSE with an audio file and lyrics you have permission to process."
+              ? "We couldn't find an authorised transcript for this video. You can still use VESPERA with an audio file and lyrics you have permission to process."
               : 'Open Music Sources to paste a YouTube link, play a built-in demo, or upload audio & lyrics.'}
           </p>
           <button

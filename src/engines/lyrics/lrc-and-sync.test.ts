@@ -8,7 +8,7 @@ import { LyricEngine } from './LyricEngine'
 import { LrcParseError, parseLrc } from './LyricParser'
 import { STATE_GLOW, STATE_LABEL, WORD_STATE_STRIDE, WordStarEngine, latestStartedWordIndexAt, sampleWordWindowState } from './WordStarEngine'
 
-const SAMPLE_LRC = `[ti:LYRICVERSE TEST]
+const SAMPLE_LRC = `[ti:VESPERA TEST]
 [ar:Demo Artist]
 [00:00.00]Across the silent universe
 [00:04.00]we find our way home
@@ -16,7 +16,7 @@ const SAMPLE_LRC = `[ti:LYRICVERSE TEST]
 
 test('parses sample LRC metadata, timestamps, words, and honest estimated timing status', () => {
   const song = parseLrc(SAMPLE_LRC, { origin: 'youtube' })
-  assert.equal(song.title, 'LYRICVERSE TEST')
+  assert.equal(song.title, 'VESPERA TEST')
   assert.equal(song.artist, 'Demo Artist')
   assert.equal(song.lines.length, 3)
   assert.equal(song.words.length, 10)

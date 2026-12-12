@@ -612,8 +612,8 @@ export function OrbGalleryStage({
     const coreGeo = new THREE.SphereGeometry(0.905, 32, 24)
     const coreMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(backdropRef.current),
-      transparent: true,
-      opacity: 0.94,
+      transparent: false,
+      opacity: 1,
     })
     const coreMesh = new THREE.Mesh(coreGeo, coreMat)
 
@@ -899,7 +899,7 @@ export function OrbGalleryStage({
       const ease = 1 - Math.pow(0.0009, dt)
       dimT += ((hoverIdx >= 0 ? 1 : 0) - dimT) * ease
       slowT += ((hoverIdx >= 0 ? 1 : 0) - slowT) * ease
-      const dimTo = 1 - 0.42 * dimT
+      const dimTo = 1 - 0.24 * dimT
       scratchColor.copy(themeTintRef.current).multiplyScalar(dimTo)
       mat.color.copy(scratchColor)
 

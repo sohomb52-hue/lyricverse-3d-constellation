@@ -96,6 +96,7 @@ export interface Song {
   timestampType?: 'word' | 'line'
   failedWordCount?: number
   durationSec: number | null
+  thumbnailUrl?: string
   youtubeVideo?: YouTubeVideoMetadata
   lines: LyricLine[]
   words: WordRecord[]

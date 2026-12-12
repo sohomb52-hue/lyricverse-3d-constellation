@@ -1,8 +1,8 @@
-# ✦ LYRICVERSE
+# ✦ VESPERA
 ### Every Word Has a Star. Every Song Has a Universe.
 
 <p align="center">
-  <img src="https://readme-typing-svg.demolab.com?font=Orbitron&weight=600&size=22&pause=1000&color=75C9FF&center=true&vCenter=true&width=650&lines=Music+Beyond+What+You+Hear.;Words+Turn+Into+Stars.;Songs+Become+Constellations." alt="LYRICVERSE animated introduction" />
+  <img src="https://readme-typing-svg.demolab.com?font=Orbitron&weight=600&size=22&pause=1000&color=75C9FF&center=true&vCenter=true&width=650&lines=Music+Beyond+What+You+Hear.;Words+Turn+Into+Stars.;Songs+Become+Constellations." alt="VESPERA animated introduction" />
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Project-LYRICVERSE-172554?style=for-the-badge&logo=github&logoColor=white" />
+  <img src="https://img.shields.io/badge/Project-VESPERA-172554?style=for-the-badge&logo=github&logoColor=white" />
   <img src="https://img.shields.io/badge/Experience-Interactive-312E81?style=for-the-badge" />
   <img src="https://img.shields.io/badge/Focus-Music%20Visualization-075985?style=for-the-badge" />
   <img src="https://img.shields.io/badge/Status-In%20Development-854D0E?style=for-the-badge" />
@@ -24,7 +24,7 @@
 
 What if you could actually *see* a song being written across the universe?
 
-Most music players display lyrics as ordinary text. LYRICVERSE explores a different approach.
+Most music players display lyrics as ordinary text. VESPERA explores a different approach.
 
 Instead of displaying lyrics in a conventional box, every individual word becomes a glowing star floating in a cosmic environment.
 
@@ -273,7 +273,7 @@ Suggested captures:
 
 | Preview | Description |
 |---|---|
-| Landing Page | The LYRICVERSE introduction |
+| Landing Page | The VESPERA introduction |
 | First Star | The first lyric word appearing |
 | Sequential Connection | Two stars connected by light |
 | Growing Constellation | Multiple words forming a structure |
@@ -282,7 +282,7 @@ Suggested captures:
 To add a screenshot:
 
 ```markdown
-![LYRICVERSE Preview](screenshots/preview.png)
+![VESPERA Preview](screenshots/preview.png)
 ```
 
 To add an animation:
@@ -293,9 +293,9 @@ To add an animation:
 
 ---
 
-## 💡 What Makes LYRICVERSE Different?
+## 💡 What Makes VESPERA Different?
 
-LYRICVERSE is built around a different way of experiencing music.
+VESPERA is built around a different way of experiencing music.
 
 Instead of treating lyrics as text that accompanies audio, it treats every word as a visual event.
 
@@ -338,7 +338,7 @@ Choose and add an appropriate open-source license before distributing the projec
 ---
 
 <p align="center">
-  <b>LYRICVERSE</b>
+  <b>VESPERA</b>
   <br/>
   <i>Some songs deserve more than subtitles. They deserve a universe.</i>
 </p>

@@ -74,49 +74,60 @@ function createStaticMotes(count: number, palette: Palette): DustMote[] {
   return motes
 }
 
-function buildSkyCache(width: number, height: number, palette: Palette): HTMLCanvasElement {
+function buildSkyCache(
+  width: number,
+  height: number,
+  palette: Palette,
+  hasBackdropImage: boolean,
+): HTMLCanvasElement {
   const cache = document.createElement('canvas')
   cache.width = Math.max(1, Math.round(width))
   cache.height = Math.max(1, Math.round(height))
   const ctx = cache.getContext('2d')
   if (!ctx) return cache
 
-  // 1. Deep void backdrop
-  ctx.fillStyle = palette.backdrop
-  ctx.fillRect(0, 0, width, height)
-
-  // 2. Full-height vertical aurora veil (no sharp seam cutoff)
-  const auroraGrad = ctx.createLinearGradient(0, 0, 0, height)
-  auroraGrad.addColorStop(0, hexToRgba(palette.aurora[0], 0.14))
-  auroraGrad.addColorStop(0.38, hexToRgba(palette.aurora[1], 0.08))
-  auroraGrad.addColorStop(0.76, hexToRgba(palette.nebula[2], 0.03))
-  auroraGrad.addColorStop(1, hexToRgba(palette.backdrop, 0))
-  ctx.fillStyle = auroraGrad
-  ctx.fillRect(0, 0, width, height)
-
-  // 3. Soft cosmic nebulae clouds
-  const maxDim = Math.max(width, height)
-  const nebulae = [
-    { x: width * 0.24, y: height * 0.36, r: maxDim * 0.44, hex: palette.nebula[0], alpha: 0.2 },
-    { x: width * 0.76, y: height * 0.56, r: maxDim * 0.42, hex: palette.nebula[1], alpha: 0.16 },
-    { x: width * 0.5, y: height * 0.48, r: maxDim * 0.38, hex: palette.nebula[2], alpha: 0.14 },
-  ]
-  for (const n of nebulae) {
-    const grad = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r)
-    grad.addColorStop(0, hexToRgba(n.hex, n.alpha))
-    grad.addColorStop(1, hexToRgba(n.hex, 0))
-    ctx.fillStyle = grad
+  if (!hasBackdropImage) {
+    // 1. Deep void backdrop when no song thumbnail is active
+    ctx.fillStyle = palette.backdrop
     ctx.fillRect(0, 0, width, height)
+
+    // 2. Full-height vertical aurora veil (no sharp seam cutoff)
+    const auroraGrad = ctx.createLinearGradient(0, 0, 0, height)
+    auroraGrad.addColorStop(0, hexToRgba(palette.aurora[0], 0.14))
+    auroraGrad.addColorStop(0.38, hexToRgba(palette.aurora[1], 0.08))
+    auroraGrad.addColorStop(0.76, hexToRgba(palette.nebula[2], 0.03))
+    auroraGrad.addColorStop(1, hexToRgba(palette.backdrop, 0))
+    ctx.fillStyle = auroraGrad
+    ctx.fillRect(0, 0, width, height)
+
+    // 3. Soft cosmic nebulae clouds
+    const maxDim = Math.max(width, height)
+    const nebulae = [
+      { x: width * 0.24, y: height * 0.36, r: maxDim * 0.44, hex: palette.nebula[0], alpha: 0.2 },
+      { x: width * 0.76, y: height * 0.56, r: maxDim * 0.42, hex: palette.nebula[1], alpha: 0.16 },
+      { x: width * 0.5, y: height * 0.48, r: maxDim * 0.38, hex: palette.nebula[2], alpha: 0.14 },
+    ]
+    for (const n of nebulae) {
+      const grad = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r)
+      grad.addColorStop(0, hexToRgba(n.hex, n.alpha))
+      grad.addColorStop(1, hexToRgba(n.hex, 0))
+      ctx.fillStyle = grad
+      ctx.fillRect(0, 0, width, height)
+    }
   }
 
-  // 4. Precision astrometric chart rings & axes
+  // 4. Precision astrometric chart rings & axes (delicate hairlines over opaque artwork or void)
   const cx = width * 0.5
   const cy = height * 0.46
   const minDim = Math.min(width, height)
   const ringRadii = [minDim * 0.19, minDim * 0.34, minDim * 0.49]
 
   ctx.save()
-  ctx.strokeStyle = hexToRgba(palette.accent, 0.075)
+  if (hasBackdropImage) {
+    ctx.shadowColor = hexToRgba(palette.backdrop, 0.85)
+    ctx.shadowBlur = 3
+  }
+  ctx.strokeStyle = hexToRgba(palette.accent, hasBackdropImage ? 0.19 : 0.075)
   ctx.lineWidth = 1
 
   for (let rIdx = 0; rIdx < ringRadii.length; rIdx++) {
@@ -131,7 +142,7 @@ function buildSkyCache(width: number, height: number, palette: Palette): HTMLCan
 
   // Degree graduation ticks on outer chart ring
   const outerR = ringRadii[2]
-  ctx.strokeStyle = hexToRgba(palette.accent, 0.11)
+  ctx.strokeStyle = hexToRgba(palette.accent, hasBackdropImage ? 0.26 : 0.11)
   for (let deg = 0; deg < 360; deg += 15) {
     const rad = (deg * Math.PI) / 180
     const inner = outerR - (deg % 45 === 0 ? 7 : 3)
@@ -142,7 +153,7 @@ function buildSkyCache(width: number, height: number, palette: Palette): HTMLCan
   }
 
   // Faint equatorial and meridian hairlines
-  ctx.strokeStyle = hexToRgba(palette.accent, 0.055)
+  ctx.strokeStyle = hexToRgba(palette.accent, hasBackdropImage ? 0.13 : 0.055)
   ctx.beginPath()
   ctx.moveTo(cx - outerR * 1.15, cy)
   ctx.lineTo(cx + outerR * 1.15, cy)
@@ -160,7 +171,10 @@ function buildSkyCache(width: number, height: number, palette: Palette): HTMLCan
     const sx = rand() * width
     const sy = rand() * height
     const sr = 0.45 + rand() * 0.95
-    ctx.fillStyle = hexToRgba(i % 5 === 0 ? palette.accent : palette.dust, 0.16 + rand() * 0.34)
+    ctx.fillStyle = hexToRgba(
+      i % 5 === 0 ? palette.accent : palette.dust,
+      (hasBackdropImage ? 0.22 : 0.16) + rand() * 0.34,
+    )
     ctx.beginPath()
     ctx.arc(sx, sy, sr, 0, Math.PI * 2)
     ctx.fill()
@@ -170,7 +184,13 @@ function buildSkyCache(width: number, height: number, palette: Palette): HTMLCan
   return cache
 }
 
-export function StarChart2D({ palette }: { palette: Palette }) {
+export function StarChart2D({
+  palette,
+  hasBackdropImage = false,
+}: {
+  palette: Palette
+  hasBackdropImage?: boolean
+}) {
   const song = useSong()
   const ui = useUiState()
   const focused = useFocusedWord()
@@ -230,6 +250,7 @@ export function StarChart2D({ palette }: { palette: Palette }) {
     labelsVisible: ui.lyricsVisible,
     focusedIndex: focused?.index ?? null,
     animIntensity: ui.animationIntensity,
+    hasBackdropImage,
   })
 
   useEffect(() => {
@@ -245,8 +266,9 @@ export function StarChart2D({ palette }: { palette: Palette }) {
       labelsVisible: ui.lyricsVisible,
       focusedIndex: focused?.index ?? null,
       animIntensity: ui.animationIntensity,
+      hasBackdropImage,
     }
-  }, [song, layout, connectionEngine, wordWidths, wordChorusMask, ui.mode, palette, reduceMotion, ui.lyricsVisible, focused?.index, ui.animationIntensity])
+  }, [song, layout, connectionEngine, wordWidths, wordChorusMask, ui.mode, palette, reduceMotion, ui.lyricsVisible, focused?.index, ui.animationIntensity, hasBackdropImage])
 
   // Snap or initialize interpolated positions when song changes
   useEffect(() => {
@@ -311,10 +333,11 @@ export function StarChart2D({ palette }: { palette: Palette }) {
         labelsVisible,
         focusedIndex,
         animIntensity,
+        hasBackdropImage: curHasBackdropImage,
       } = liveRef.current
 
-      // Rebuild cached sky background only when size or palette changes
-      const paletteKey = `${curPalette.backdrop}|${curPalette.accent}|${curPalette.aurora[0]}|${curPalette.nebula[0]}`
+      // Rebuild cached sky background only when size, palette, or backdrop mode changes
+      const paletteKey = `${curPalette.backdrop}|${curPalette.accent}|${curPalette.aurora[0]}|${curPalette.nebula[0]}|${curHasBackdropImage ? 'img' : 'void'}`
       if (
         !skyCacheRef.current.canvas ||
         skyCacheRef.current.w !== width ||
@@ -322,7 +345,7 @@ export function StarChart2D({ palette }: { palette: Palette }) {
         skyCacheRef.current.key !== paletteKey
       ) {
         skyCacheRef.current = {
-          canvas: buildSkyCache(width, height, curPalette),
+          canvas: buildSkyCache(width, height, curPalette, curHasBackdropImage),
           w: width,
           h: height,
           key: paletteKey,
@@ -474,10 +497,19 @@ export function StarChart2D({ palette }: { palette: Palette }) {
         const y1 = screenY[edge.toWordIndex]
         const xEnd = x0 + (x1 - x0) * edge.progress
         const yEnd = y0 + (y1 - y0) * edge.progress
-        const alpha = (edge.completed ? 0.52 : 0.78) * stanzaExitFade
+        const alpha = (edge.completed ? 0.62 : 0.88) * stanzaExitFade
+
+        if (curHasBackdropImage) {
+          ctx.strokeStyle = hexToRgba(curPalette.backdrop, 0.72 * stanzaExitFade)
+          ctx.lineWidth = edge.completed ? 3.0 : 3.4
+          ctx.beginPath()
+          ctx.moveTo(x0, y0)
+          ctx.lineTo(xEnd, yEnd)
+          ctx.stroke()
+        }
 
         ctx.strokeStyle = hexToRgba(curPalette.line, alpha)
-        ctx.lineWidth = edge.completed ? 1.1 : 1.4
+        ctx.lineWidth = edge.completed ? 1.2 : 1.55
         ctx.beginPath()
         ctx.moveTo(x0, y0)
         ctx.lineTo(xEnd, yEnd)
@@ -487,9 +519,9 @@ export function StarChart2D({ palette }: { palette: Palette }) {
         if (edge.completed) {
           const mx = (x0 + x1) * 0.5
           const my = (y0 + y1) * 0.5
-          ctx.fillStyle = hexToRgba(curPalette.accent, 0.42 * stanzaExitFade)
+          ctx.fillStyle = hexToRgba(curPalette.accent, 0.5 * stanzaExitFade)
           ctx.beginPath()
-          ctx.arc(mx, my, 1.15, 0, Math.PI * 2)
+          ctx.arc(mx, my, 1.2, 0, Math.PI * 2)
           ctx.fill()
         }
       }
@@ -562,13 +594,19 @@ export function StarChart2D({ palette }: { palette: Palette }) {
 
         // Crisp pinpoint star disc (2.3px - 4.1px radius — compact & refined)
         const dotRadius = isCurrent ? 4.1 : isLatest ? 3.2 : 2.35
-        ctx.fillStyle = hexToRgba(coreColor, Math.min(1, (0.72 + glow * 0.28) * stanzaExitFade))
+        if (curHasBackdropImage) {
+          ctx.fillStyle = hexToRgba(curPalette.backdrop, 0.85 * stanzaExitFade)
+          ctx.beginPath()
+          ctx.arc(px, py, dotRadius + 1.8, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.fillStyle = hexToRgba(coreColor, Math.min(1, (0.76 + glow * 0.24) * stanzaExitFade))
         ctx.beginPath()
         ctx.arc(px, py, dotRadius, 0, Math.PI * 2)
         ctx.fill()
 
         // Inner bright white pinpoint spark
-        ctx.fillStyle = hexToRgba('#ffffff', (isCurrent ? 0.95 : 0.75) * stanzaExitFade)
+        ctx.fillStyle = hexToRgba('#ffffff', (isCurrent ? 0.98 : 0.82) * stanzaExitFade)
         ctx.beginPath()
         ctx.arc(px, py, isCurrent ? 1.8 : 1.05, 0, Math.PI * 2)
         ctx.fill()
@@ -578,9 +616,17 @@ export function StarChart2D({ palette }: { palette: Palette }) {
           const placeAbove = py > safeBottom - 36
           const labelY = placeAbove ? py - 24 : py + (isCurrent ? 15 : 12)
           ctx.font = isCurrent ? FONT_LABEL_ACTIVE : FONT_LABEL
+          if (curHasBackdropImage) {
+            ctx.save()
+            ctx.lineJoin = 'round'
+            ctx.lineWidth = isCurrent ? 4.4 : 3.8
+            ctx.strokeStyle = hexToRgba(curPalette.backdrop, Math.min(1, labelAlpha * 0.94))
+            ctx.strokeText(words[i].text, px, labelY)
+            ctx.restore()
+          }
           ctx.fillStyle = hexToRgba(
             isCurrent ? '#ffffff' : coreColor,
-            Math.min(1, labelAlpha * (isCurrent ? 1 : 0.88)),
+            Math.min(1, labelAlpha * (isCurrent ? 1 : 0.94)),
           )
           ctx.fillText(words[i].text, px, labelY)
         }
@@ -588,15 +634,18 @@ export function StarChart2D({ palette }: { palette: Palette }) {
 
       // Subtle stanza index telemetry in bottom-left safe corner above HUD
       if (stanzas.length > 0) {
+        const telemetryText = `STANZA ${String(stanzaIndex + 1).padStart(2, '0')} / ${String(stanzas.length).padStart(2, '0')} · ${curMode.toUpperCase()}`
         ctx.font = FONT_COORDS
         ctx.textAlign = 'left'
         ctx.textBaseline = 'alphabetic'
-        ctx.fillStyle = hexToRgba(curPalette.accent, 0.55)
-        ctx.fillText(
-          `STANZA ${String(stanzaIndex + 1).padStart(2, '0')} / ${String(stanzas.length).padStart(2, '0')} · ${curMode.toUpperCase()}`,
-          safeLeft,
-          safeBottom + 14,
-        )
+        if (curHasBackdropImage) {
+          ctx.lineJoin = 'round'
+          ctx.lineWidth = 3.2
+          ctx.strokeStyle = hexToRgba(curPalette.backdrop, 0.92)
+          ctx.strokeText(telemetryText, safeLeft, safeBottom + 14)
+        }
+        ctx.fillStyle = hexToRgba(curPalette.accent, curHasBackdropImage ? 0.85 : 0.55)
+        ctx.fillText(telemetryText, safeLeft, safeBottom + 14)
       }
       ctx.restore()
 

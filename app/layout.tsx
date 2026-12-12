@@ -19,10 +19,10 @@ const manrope = Manrope({
 })
 
 export const metadata: Metadata = {
-  title: 'LYRICVERSE — A universe written in music',
+  title: 'VESPERA — A universe written in music',
   description:
-    'Every word of a song becomes a star. Explore timed lyrics as glowing constellations in an immersive 3D universe.',
-  applicationName: 'LYRICVERSE',
+    'Every word of a song becomes a star. Explore timed lyrics as glowing constellations in an immersive 2D & 3D universe.',
+  applicationName: 'VESPERA',
 }
 
 export const viewport: Viewport = {

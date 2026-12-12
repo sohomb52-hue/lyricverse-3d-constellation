@@ -37,7 +37,7 @@ export function initializeCosmosScene(reason = 'manual'): CosmosInitState {
     reason,
   }
 
-  console.log('[LYRICVERSE] initializeCosmosScene() executed', initState)
+  console.log('[VESPERA] initializeCosmosScene() executed', initState)
   return initState
 }
 

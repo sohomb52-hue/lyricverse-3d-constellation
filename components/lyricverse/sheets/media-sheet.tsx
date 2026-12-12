@@ -53,7 +53,8 @@ interface SheetDraftState {
   lrcCandidates: LyricMatchCandidate[]
 }
 
-const LOCAL_SAVED_KEY = 'lyricverse:saved-constellations-v2'
+const LOCAL_SAVED_KEY = 'vespera:saved-constellations-v2'
+const LEGACY_SAVED_KEY = 'lyricverse:saved-constellations-v2'
 
 /** Preserves user-entered URL and LRC lyrics across sheet close/reopen or playback actions. */
 const sessionDraft: SheetDraftState = {
@@ -957,7 +958,7 @@ function MediaSheetPanel() {
                 setError(null)
               }}
               placeholder={
-                '[ti:LYRICVERSE TEST]\n[ar:Demo Artist]\n[00:00.00]Across the silent universe\n[00:04.00]we find our way home\n[00:08.00]tonight'
+                '[ti:VESPERA TEST]\n[ar:Demo Artist]\n[00:00.00]Across the silent universe\n[00:04.00]we find our way home\n[00:08.00]tonight'
               }
               className={`${lrcFieldInvalid ? FIELD_ERROR : FIELD_VALID} min-h-[164px] max-h-[340px] resize-y overflow-y-auto font-mono text-xs leading-relaxed`}
             />
@@ -1148,7 +1149,9 @@ function MediaSheetPanel() {
 function readLocalTracks(): LocalSavedConstellation[] {
   if (typeof window === 'undefined') return []
   try {
-    const raw = window.localStorage.getItem(LOCAL_SAVED_KEY)
+    const raw =
+      window.localStorage.getItem(LOCAL_SAVED_KEY) ??
+      window.localStorage.getItem(LEGACY_SAVED_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed : []
