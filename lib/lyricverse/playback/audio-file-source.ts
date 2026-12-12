@@ -1,3 +1,9 @@
+import {
+  clampPlaybackRate,
+  clampSeekSeconds,
+  clampVolume,
+  sanitizePlaybackTime,
+} from './audio-clamp.js'
 import type { PlaybackSource } from './types'
 
 export function createAudioFileSource(file: File, titleOverride?: string): Promise<PlaybackSource> {
@@ -45,7 +51,7 @@ export function createAudioFileSource(file: File, titleOverride?: string): Promi
         kind: 'audio',
         title: titleOverride?.trim() || fallbackTitle,
         duration: () => (Number.isFinite(audio.duration) ? audio.duration : null),
-        getTime: () => audio.currentTime || 0,
+        getTime: () => sanitizePlaybackTime(audio.currentTime),
         isPlaying: () => playing && !audio.paused,
         play: async () => {
           if (audio.ended || (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.05)) {
@@ -61,15 +67,14 @@ export function createAudioFileSource(file: File, titleOverride?: string): Promi
           playing = false
         },
         seek: (seconds: number) => {
-          const max = Number.isFinite(audio.duration) ? audio.duration : seconds
-          audio.currentTime = Math.min(Math.max(seconds, 0), max)
+          audio.currentTime = clampSeekSeconds(seconds, audio.duration)
         },
         setVolume: (next: number) => {
-          currentVolume = Math.min(Math.max(next, 0), 1)
+          currentVolume = clampVolume(next)
           audio.volume = currentVolume
         },
         setPlaybackRate: (next: number) => {
-          currentRate = Math.min(Math.max(next, 0.5), 2)
+          currentRate = clampPlaybackRate(next)
           audio.playbackRate = currentRate
         },
         onEnded: (handler) => {

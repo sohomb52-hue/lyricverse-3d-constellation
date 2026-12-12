@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "VESPERA",
+  "languages": ["en", "hi", "bn", "es", "ja"],
+  "samples": [
+    {
+      "id": "en-sample",
+      "language": "en",
+      "script": "latin",
+      "title": "Starlight Drift",
+      "artist": "Vespera Ensemble",
+      "lrc": "[ti:Starlight Drift]\n[ar:Vespera Ensemble]\n[00:01.00]Across the silent universe tonight\n[00:05.50]Every star remembers your light\n"
+    },
+    {
+      "id": "hi-sample",
+      "language": "hi",
+      "script": "devanagari",
+      "title": "तारा मंडल",
+      "artist": "वेस्पेरा",
+      "lrc": "[ti:तारा मंडल]\n[ar:वेस्पेरा]\n[00:01.20]चाँदनी रात में खामोश तारे\n[00:06.00]दिल के आसमान में चमकते सारे\n"
+    },
+    {
+      "id": "bn-sample",
+      "language": "bn",
+      "script": "bengali",
+      "title": "রাতের তারা",
+      "artist": "ভেস্পেরা",
+      "lrc": "[ti:রাতের তারা]\n[ar:ভেস্পেরা]\n[00:01.50]রাতের আকাশে নিঃশব্দ আলোর গান\n[00:06.20]প্রতিটি তারায় লেখা আমাদের প্রাণ\n"
+    },
+    {
+      "id": "es-sample",
+      "language": "es",
+      "script": "latin",
+      "title": "Luz del Universo",
+      "artist": "Vespera",
+      "lrc": "[ti:Luz del Universo]\n[ar:Vespera]\n[00:01.00]¿Dónde brilla tu corazón en la noche?\n[00:05.80]¡Del silencio nace nuestra canción!\n"
+    },
+    {
+      "id": "ja-sample",
+      "language": "ja",
+      "script": "japanese",
+      "title": "星屑の夜",
+      "artist": "ヴェスペラ",
+      "lrc": "[ti:星屑の夜]\n[ar:ヴェスペラ]\n[00:01.00]夜空に光る「星」の声\n[00:05.40]静かな宇宙へ響きわたる\n"
+    }
+  ],
+  "sampleWebVtt": "WEBVTT\n\n00:00:01.000 --> 00:00:04.200\n<00:00:01.000><c>Across</c> <00:00:01.700><c>the</c> <00:00:02.400><c>silent</c> <00:00:03.200><c>sky</c>\n\n00:00:05.000 --> 00:00:08.500\n夜空に光る星の声\n"
+}

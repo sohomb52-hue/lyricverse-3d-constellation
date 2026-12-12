@@ -1,4 +1,5 @@
 import { createRng, hashString } from '@/lib/lyricverse/rng'
+import { findActiveCueIndex, findNextCueIndex } from './lrc-timeline-math.js'
 import { computeStanzas, type StanzaWindow } from './WordStarEngine'
 import type { ConstellationMode, LyricWord, Song } from './types'
 
@@ -18,24 +19,15 @@ export interface ConstellationLayout {
 }
 
 export function activeLineIndexAt(song: Song, time: number): number {
-  return song.lines.findIndex((line) => time >= line.start && time < line.end)
+  return findActiveCueIndex(song.lines, time)
 }
 
 export function activeWordIndexAt(song: Song, time: number): number {
-  const words = song.words
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]
-    if (time >= w.start && time < w.end) return i
-  }
-  return -1
+  return findActiveCueIndex(song.words, time)
 }
 
 export function nextWordIndexAt(song: Song, time: number): number {
-  const words = song.words
-  for (let i = 0; i < words.length; i++) {
-    if (words[i].start > time) return i
-  }
-  return -1
+  return findNextCueIndex(song.words, time)
 }
 
 export function previousLineStartAt(song: Song, time: number): number {

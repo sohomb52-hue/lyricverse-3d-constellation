@@ -1,4 +1,5 @@
 import type { Song } from '../types'
+import { clampPlaybackRate, clampSeekSeconds, clampVolume } from './audio-clamp.js'
 import { renderDemoTrack } from './demo-track'
 import type { PlaybackSource } from './types'
 
@@ -125,7 +126,7 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
   const seek = (seconds: number) => {
     const wasPlaying = playing
     pause()
-    offset = Math.min(Math.max(seconds, 0), duration)
+    offset = clampSeekSeconds(seconds, duration)
     if (wasPlaying) void play()
   }
 
@@ -140,12 +141,12 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
   }
 
   const setVolume = (next: number) => {
-    volume = Math.min(Math.max(next, 0), 1)
+    volume = clampVolume(next)
     if (gain) gain.gain.value = volume
   }
 
   const setPlaybackRate = (next: number) => {
-    const clamped = Math.min(Math.max(next, 0.5), 2)
+    const clamped = clampPlaybackRate(next)
     if (playing) {
       offset = getTime()
       clockOriginMs = performance.now()

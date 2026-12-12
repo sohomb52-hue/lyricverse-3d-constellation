@@ -1,0 +1,25 @@
+/* Scoped CSS3 rules for VESPERA HUD status notices — preserves exact cosmic palette & layout */
+
+.hudContainer {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.statusPillGlow {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 0 18px rgba(143, 200, 255, 0.08);
+}
+
+@media (max-width: 640px) {
+  .hudContainer {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hudContainer {
+    transition: none;
+  }
+}

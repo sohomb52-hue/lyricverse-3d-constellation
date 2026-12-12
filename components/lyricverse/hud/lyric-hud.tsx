@@ -1,6 +1,8 @@
 'use client'
 
 import { updateUi, useFocusedWord, useSong, useSynchronizerSnapshot, useUiState } from '@/lib/lyricverse/state'
+import { LyricStatusBanner } from './lyric-status-banner.jsx'
+import styles from './lyric-hud.module.css'
 
 /**
  * LyricHud intentionally renders NO ordinary karaoke/subtitle overlay.
@@ -23,8 +25,10 @@ export function LyricHud() {
     snap.alignmentStatus === 'aligning'
   ) {
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
-        <p className="rounded-xl border border-white/10 bg-void-black/75 px-4 py-2 text-sm text-star-glow">
+      <div
+        className={`pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40 ${styles.hudContainer}`}
+      >
+        <p className={`rounded-xl border border-white/10 bg-void-black/75 px-4 py-2 text-sm text-star-glow ${styles.statusPillGlow}`}>
           {snap.alignmentMessage}
         </p>
       </div>
@@ -35,7 +39,9 @@ export function LyricHud() {
   if (!hasWords) {
     const isYouTubeMissingTranscript = song.origin === 'youtube' || snap.activeKind === 'youtube'
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
+      <div
+        className={`pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40 ${styles.hudContainer}`}
+      >
         <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2.5 rounded-2xl border border-white/15 bg-void-black/92 px-5 py-4 text-sm text-stellar-white/85 shadow-xl">
           <p className="leading-relaxed">
             {isYouTubeMissingTranscript
@@ -55,20 +61,13 @@ export function LyricHud() {
   }
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-2 px-6 text-center md:bottom-40">
-      {/* Explicit approximate indicator whenever timing is estimated from line timestamps */}
-      {snap.discoveryState === 'LINE_TIMING' && (
-        <p className="rounded-lg border border-amber-300/25 bg-void-black/75 px-3 py-1 text-xs tracking-wide text-amber-200/90">
-          {snap.timingMethod === 'lrc-line'
-            ? 'Synced LRC · Approximate word cadence (line-timed fallback)'
-            : 'Line Timing Only · Lower-precision phrase constellation'}
-        </p>
-      )}
-      {focused && (
-        <p className="rounded-lg border border-white/10 bg-void-black/70 px-3 py-1 text-xs tracking-wide text-star-glow/90">
-          {`Selected · ${focused.text}`}
-        </p>
-      )}
-    </div>
+    <LyricStatusBanner
+      isLineTiming={snap.discoveryState === 'LINE_TIMING'}
+      timingMethod={snap.timingMethod}
+      focusedText={focused?.text ?? null}
+      containerClassName={styles.hudContainer}
+      lineNoticeClassName={styles.statusPillGlow}
+      selectedClassName={styles.statusPillGlow}
+    />
   )
 }
