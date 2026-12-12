@@ -1,13 +1,17 @@
 export {
+  STANZA_EXIT_SECONDS,
   STATE_GLOW,
   STATE_HALO,
   STATE_LABEL,
   STATE_SETTLED,
   VISIBLE_WORD_WINDOW,
   WORD_STATE_STRIDE,
+  computeStanzas,
   computeWindowFade,
+  getStanzaWindowAt,
   latestStartedWordIndexAt,
   sampleWordState as sampleWord,
   sampleWordWindowState,
   smoothstep,
+  type StanzaWindow,
 } from '@/src/engines/lyrics/WordStarEngine'

@@ -38,7 +38,11 @@ export class ConstellationConnectionEngine {
     return this.pairs
   }
 
-  evaluateAt(time: number): ConnectionEvaluation {
+  evaluateAt(
+    time: number,
+    minVisibleIndex = 0,
+    maxVisibleIndex = Number.POSITIVE_INFINITY,
+  ): ConnectionEvaluation {
     const total = this.pairs.length / 2
     const visibleConnections: SequentialConnection[] = []
     let completedConnectionCount = 0
@@ -49,6 +53,7 @@ export class ConstellationConnectionEngine {
       const b = this.pairs[e * 2 + 1]
       const fromWordIndex = Math.min(a, b)
       const toWordIndex = Math.max(a, b)
+      if (fromWordIndex < minVisibleIndex || toWordIndex > maxVisibleIndex) continue
       const targetWord = this.words[toWordIndex]
       if (!targetWord) continue
 

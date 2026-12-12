@@ -47,7 +47,7 @@ function DevSyncDebugPanelInner() {
   return (
     <aside
       aria-label="Synchronization debug panel"
-      className="fixed top-4 left-4 z-40 w-84 max-w-[calc(100vw-2rem)] rounded-2xl border border-star-glow/25 bg-void-black/90 text-xs text-stellar-white shadow-xl backdrop-blur-md"
+      className="fixed top-4 left-4 z-40 w-84 max-w-[calc(100vw-2rem)] rounded-2xl border border-star-glow/25 bg-void-black/95 text-xs text-stellar-white shadow-xl"
     >
       <button
         type="button"

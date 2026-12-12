@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import { PALETTES } from '@/lib/lyricverse/constellation/palettes'
-import { setVolume } from '@/lib/lyricverse/session'
+import { enterDemo, setVolume } from '@/lib/lyricverse/session'
 import { updateUi, useUiState, type UiState } from '@/lib/lyricverse/state'
 import { AuthProvider, useAuth } from './auth/auth-context'
 import { CosmosCanvas } from './cosmos/cosmos-canvas'
@@ -30,10 +30,14 @@ function LyricverseShell() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('autostart') === '1') {
-      void updateUi({
-        phase: 'experience',
-        sheetOpen: params.get('sheet') === '1',
-      })
+      if (params.get('sheet') === '1') {
+        void updateUi({
+          phase: 'experience',
+          sheetOpen: true,
+        })
+      } else {
+        void enterDemo(0)
+      }
     }
   }, [])
 

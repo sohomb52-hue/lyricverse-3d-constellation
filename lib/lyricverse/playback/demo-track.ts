@@ -1,7 +1,7 @@
 import { sectionAtTime } from '@/src/engines/lyrics/LyricTimeline'
 import type { Song } from '../types'
 
-const SAMPLE_RATE = 44100
+const SAMPLE_RATE = 22050
 const MASTER_GAIN = 0.34
 
 // Track 1: 80 BPM -> beat = 0.75s, bar = 3.0s (matches TRACK_1_BAR_SECONDS)

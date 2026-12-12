@@ -35,7 +35,7 @@ import { useActivityVisibility } from '../hooks/use-activity-visibility'
 import { cn } from '@/lib/utils'
 
 const DEFAULT_VOLUME = 0.9
-const IDLE_HIDE_MS = 3200
+const IDLE_HIDE_MS = 25000
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 
 export function PlayerControls() {
@@ -80,7 +80,7 @@ export function PlayerControls() {
           visible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
-        <div className="flex w-full max-w-3xl flex-col gap-2 rounded-2xl border border-white/10 bg-void-black/80 px-3.5 py-2.5 shadow-2xl backdrop-blur-md md:gap-2.5 md:px-5 md:py-3">
+        <div className="flex w-full max-w-3xl flex-col gap-2 rounded-2xl border border-white/10 bg-void-black/92 px-3.5 py-2.5 shadow-2xl md:gap-2.5 md:px-5 md:py-3">
           {/* Top metadata + mode selector + speed + time */}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-stellar-white/70">
             <p className="flex min-w-0 items-baseline gap-1.5">
@@ -178,8 +178,8 @@ export function PlayerControls() {
           />
 
           {/* Primary Transport & Actions */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 sm:flex-nowrap">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               <ControlButton label="Music sources" onClick={() => void updateUi({ sheetOpen: true })}>
                 <ListMusic />
               </ControlButton>
@@ -188,7 +188,7 @@ export function PlayerControls() {
               </ControlButton>
             </div>
 
-            <div className="flex items-center gap-1 md:gap-1.5">
+            <div className="order-first flex w-full items-center justify-center gap-1 sm:order-none sm:w-auto md:gap-1.5">
               <ControlButton label="Previous track" onClick={() => void previousTrack()}>
                 <ChevronLeft />
               </ControlButton>
@@ -204,7 +204,7 @@ export function PlayerControls() {
                 aria-label={isPlaying ? 'Pause' : 'Play'}
                 disabled={!hasSource || isLoading}
                 onClick={() => void togglePlayback()}
-                className="grid size-11 place-items-center rounded-full bg-stellar-white text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-40"
+                className="grid size-10 place-items-center rounded-full bg-stellar-white text-void-black transition hover:bg-star-glow focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-40 sm:size-11"
               >
                 {isPlaying ? (
                   <Pause className="size-4 fill-current" aria-hidden="true" />
@@ -226,7 +226,7 @@ export function PlayerControls() {
               </ControlButton>
             </div>
 
-            <div className="flex items-center gap-1 md:gap-1.5">
+            <div className="flex items-center gap-0.5 sm:gap-1 md:gap-1.5">
               <input
                 type="range"
                 aria-label="Volume"
@@ -282,7 +282,7 @@ function ControlButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-10 place-items-center rounded-full text-stellar-white/80 transition hover:bg-white/10 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-35 [&_svg]:size-4"
+      className="grid size-9 place-items-center rounded-full text-stellar-white/80 transition hover:bg-white/10 hover:text-stellar-white focus-visible:outline-2 focus-visible:outline-star-glow disabled:opacity-35 sm:size-10 [&_svg]:size-4"
     >
       <span aria-hidden="true" className="contents">
         {children}

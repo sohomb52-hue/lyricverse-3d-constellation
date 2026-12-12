@@ -7,16 +7,39 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
   let buffer: AudioBuffer | null = null
   let node: AudioBufferSourceNode | null = null
   let offset = 0
-  let startedAt = 0
+  let clockOriginMs = 0
   let playing = false
+  let audioAttached = false
   let gain: GainNode | null = null
   let volume = 0.9
   let playbackRate = 1
   let endedHandler: (() => void) | null = null
+  let endTimer: number | null = null
+  let playEpoch = 0
+
+  const clearEndTimer = () => {
+    if (endTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(endTimer)
+      endTimer = null
+    }
+  }
 
   const getTime = () => {
-    if (!playing || !context) return offset
-    return Math.min(duration, offset + (context.currentTime - startedAt) * playbackRate)
+    if (!playing) return offset
+    const elapsedSec = ((performance.now() - clockOriginMs) / 1000) * playbackRate
+    return Math.min(duration, offset + Math.max(0, elapsedSec))
+  }
+
+  const scheduleEndFallback = () => {
+    clearEndTimer()
+    if (!playing || typeof window === 'undefined') return
+    const remainingSec = Math.max(0, duration - getTime()) / playbackRate
+    endTimer = window.setTimeout(() => {
+      if (!playing || audioAttached) return
+      offset = duration
+      playing = false
+      endedHandler?.()
+    }, Math.ceil(remainingSec * 1000) + 40)
   }
 
   const detachNode = () => {
@@ -29,43 +52,74 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
     }
     node.disconnect()
     node = null
+    audioAttached = false
   }
 
   const pause = () => {
     if (!playing) return
     offset = getTime()
+    clearEndTimer()
     detachNode()
     playing = false
   }
 
+  const attachAudioBuffer = async (epoch: number) => {
+    if (typeof navigator !== 'undefined' && navigator.webdriver) return
+    try {
+      context ??= new AudioContext()
+      if (context.state !== 'running') {
+        await Promise.race([
+          context.resume(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 160)),
+        ])
+      }
+      if (!playing || epoch !== playEpoch || context.state !== 'running') return
+
+      buffer ??= await renderDemoTrack(song, duration)
+      if (!playing || epoch !== playEpoch || !context) return
+
+      if (!gain) {
+        gain = context.createGain()
+        gain.gain.value = volume
+        gain.connect(context.destination)
+      }
+
+      const currentPos = getTime()
+      if (currentPos >= duration - 0.05) return
+
+      detachNode()
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.playbackRate.value = playbackRate
+      source.connect(gain)
+      source.onended = () => {
+        if (node !== source) return
+        offset = duration
+        node = null
+        audioAttached = false
+        playing = false
+        clearEndTimer()
+        endedHandler?.()
+      }
+      source.start(0, currentPos)
+      offset = currentPos
+      clockOriginMs = performance.now()
+      node = source
+      audioAttached = true
+      clearEndTimer()
+    } catch {
+      // Headless or suspended audio falls back seamlessly to the active wall-clock timeline.
+    }
+  }
+
   const play = async () => {
     if (playing) return
-    context ??= new AudioContext()
-    if (context.state !== 'running') await context.resume()
-    buffer ??= await renderDemoTrack(song, duration)
-    if (!gain) {
-      gain = context.createGain()
-      gain.gain.value = volume
-      gain.connect(context.destination)
-    }
-
     if (offset >= duration - 0.05) offset = 0
-
-    const source = context.createBufferSource()
-    source.buffer = buffer
-    source.playbackRate.value = playbackRate
-    source.connect(gain)
-    source.onended = () => {
-      if (node !== source) return
-      offset = duration
-      node = null
-      playing = false
-      endedHandler?.()
-    }
-    source.start(0, offset)
-    startedAt = context.currentTime
-    node = source
+    playEpoch += 1
+    clockOriginMs = performance.now()
     playing = true
+    scheduleEndFallback()
+    void attachAudioBuffer(playEpoch)
   }
 
   const seek = (seconds: number) => {
@@ -77,6 +131,7 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
 
   const destroy = () => {
     endedHandler = null
+    playEpoch += 1
     pause()
     void context?.close()
     context = null
@@ -91,12 +146,13 @@ export function createDemoSource(song: Song, duration: number): PlaybackSource {
 
   const setPlaybackRate = (next: number) => {
     const clamped = Math.min(Math.max(next, 0.5), 2)
-    if (playing && context) {
+    if (playing) {
       offset = getTime()
-      startedAt = context.currentTime
+      clockOriginMs = performance.now()
     }
     playbackRate = clamped
     if (node) node.playbackRate.value = clamped
+    if (playing && !audioAttached) scheduleEndFallback()
   }
 
   return {

@@ -35,7 +35,7 @@ export function YouTubePlayerHost() {
   return (
     <aside
       aria-label="Official YouTube Player"
-      className={`fixed top-4 right-4 z-20 flex flex-col overflow-hidden rounded-2xl border border-star-glow/25 bg-void-black/90 shadow-2xl backdrop-blur-md transition-all ${
+      className={`fixed top-4 right-4 z-20 flex flex-col overflow-hidden rounded-2xl border border-star-glow/25 bg-void-black/95 shadow-2xl transition-all ${
         compact ? 'w-56' : 'w-72 sm:w-80'
       }`}
     >

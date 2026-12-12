@@ -8,7 +8,7 @@ import { enterDemo } from '@/lib/lyricverse/session'
 import { updateUi, useUiState } from '@/lib/lyricverse/state'
 import { cn } from '@/lib/utils'
 import { useReducedMotion } from '../hooks/use-reduced-motion'
-import { OrbGalleryStage } from './OrbGalleryStage'
+import { OrbGalleryStage, type OrbHoverInfo } from './OrbGalleryStage'
 
 const TITLE = 'LYRICVERSE'
 const BACKGROUND_STARS = 180
@@ -36,6 +36,7 @@ export function VoidIntro() {
 
   const [leaving, setLeaving] = useState(false)
   const [hasDragged, setHasDragged] = useState(false)
+  const [hoveredTrack, setHoveredTrack] = useState<OrbHoverInfo | null>(null)
 
   const clearanceRefs = useMemo(() => [navRef, hintRef, leadRef, sideRef], [])
 
@@ -48,7 +49,7 @@ export function VoidIntro() {
     })
   }, [ui.phase, ui.theme, reduceMotion])
 
-  // Cosmic starfield + subtle theme nebula backdrop rendered cleanly behind the turning 3D Orb
+  // Cosmic starfield + subtle nebula + precision astrometric calibration rings behind the 3D Orb
   useEffect(() => {
     const canvas = starCanvasRef.current
     const context = canvas?.getContext('2d')
@@ -87,8 +88,8 @@ export function VoidIntro() {
 
       // Theme-driven soft nebula glow behind the sphere
       const blobs = [
-        { x: 0.28 + Math.sin(time * 0.05) * 0.04, y: 0.38, r: 0.54, hex: palette.nebula[0], alpha: 0.24 },
-        { x: 0.72 + Math.cos(time * 0.04) * 0.05, y: 0.58, r: 0.5, hex: palette.nebula[1], alpha: 0.18 },
+        { x: 0.28 + Math.sin(time * 0.05) * 0.04, y: 0.38, r: 0.54, hex: palette.nebula[0], alpha: 0.22 },
+        { x: 0.72 + Math.cos(time * 0.04) * 0.05, y: 0.58, r: 0.5, hex: palette.nebula[1], alpha: 0.17 },
       ]
       for (const blob of blobs) {
         const cx = blob.x * width
@@ -100,8 +101,57 @@ export function VoidIntro() {
         context.fillRect(0, 0, width, height)
       }
 
+      // Precision observatory chart rings & corner calibration reticles
+      const minDim = Math.min(width, height)
+      const cx = width * 0.5
+      const cy = width * 0.49
+      context.save()
+      context.strokeStyle = hexToRgba(palette.accent, 0.075)
+      context.lineWidth = 1
+
+      context.beginPath()
+      context.arc(cx, cy, minDim * 0.36, 0, Math.PI * 2)
+      context.stroke()
+
+      context.setLineDash([4, 7])
+      context.beginPath()
+      context.arc(cx, cy, minDim * 0.47, 0, Math.PI * 2)
+      context.stroke()
+      context.setLineDash([])
+
+      // Horizontal & vertical subtle framing axes
+      context.strokeStyle = hexToRgba(palette.accent, 0.05)
+      context.beginPath()
+      context.moveTo(cx - minDim * 0.56, cy)
+      context.lineTo(cx + minDim * 0.56, cy)
+      context.moveTo(cx, cy - minDim * 0.49)
+      context.lineTo(cx, cy + minDim * 0.49)
+      context.stroke()
+
+      // Fine outer corner bracket ticks on desktop viewports
+      if (width >= 901) {
+        const pad = 22
+        const arm = 14
+        context.strokeStyle = hexToRgba(palette.accent, 0.16)
+        context.beginPath()
+        context.moveTo(pad, pad + arm)
+        context.lineTo(pad, pad)
+        context.lineTo(pad + arm, pad)
+        context.moveTo(width - pad - arm, pad)
+        context.lineTo(width - pad, pad)
+        context.lineTo(width - pad, pad + arm)
+        context.moveTo(pad, height - pad - arm)
+        context.lineTo(pad, height - pad)
+        context.lineTo(pad + arm, height - pad)
+        context.moveTo(width - pad - arm, height - pad)
+        context.lineTo(width - pad, height - pad)
+        context.lineTo(width - pad, height - pad - arm)
+        context.stroke()
+      }
+      context.restore()
+
       for (const star of stars) {
-        context.globalAlpha = 0.22 + 0.48 * (0.5 + 0.5 * Math.sin(time * 0.9 + star.phase))
+        context.globalAlpha = 0.22 + 0.46 * (0.5 + 0.5 * Math.sin(time * 0.9 + star.phase))
         context.fillStyle = star.tint
         context.beginPath()
         context.arc(star.x, star.y, star.radius, 0, Math.PI * 2)
@@ -156,23 +206,24 @@ export function VoidIntro() {
       )}
       style={{ backgroundColor: palette.backdrop, color: palette.chorus }}
     >
-      {/* Background starfield & cosmic nebula aura */}
+      {/* Background starfield, cosmic nebula, and astrometric calibration framing */}
       <canvas ref={starCanvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 size-full" />
 
-      {/* Centerpiece 3D OrbGallery Sphere */}
-      <div className="relative order-3 min-h-[min(48dvh,420px)] w-full flex-1 min-[901px]:fixed min-[901px]:inset-0 min-[901px]:z-10 min-[901px]:order-none min-[901px]:min-h-0">
+      {/* Centerpiece Detailed 3D OrbGallery Sphere */}
+      <div className="relative order-3 min-h-[min(46dvh,400px)] w-full flex-1 min-[901px]:fixed min-[901px]:inset-0 min-[901px]:z-10 min-[901px]:order-none min-[901px]:min-h-0">
         <OrbGalleryStage
           palette={palette}
           reduceMotion={reduceMotion}
           clearanceRefs={clearanceRefs}
           onFirstDrag={() => setHasDragged(true)}
+          onHoverChange={setHoveredTrack}
         />
       </div>
 
-      {/* Top Navigation Bar — Logo Only */}
+      {/* Top Navigation & Celestial Telemetry Strip */}
       <header
         ref={navRef}
-        className="relative z-20 order-1 flex items-center justify-start px-[clamp(20px,3.4vw,52px)] py-[clamp(18px,2.3vw,28px)]"
+        className="relative z-20 order-1 min-[901px]:order-1 flex items-center justify-between gap-4 border-b border-white/[0.06] px-[clamp(20px,3.4vw,52px)] py-[clamp(14px,1.9vw,24px)]"
       >
         <button
           type="button"
@@ -193,19 +244,36 @@ export function VoidIntro() {
           </svg>
           <span>{TITLE}</span>
         </button>
+
+        <p className="hidden items-center gap-3 font-sans text-[11px] tracking-[0.16em] uppercase tabular-nums text-stellar-white/55 sm:flex">
+          <span>{'96 TRACK NODES'}</span>
+          <span aria-hidden="true" className="text-white/20">{'·'}</span>
+          <span>{'3 ORBITAL RINGS'}</span>
+          <span aria-hidden="true" className="text-white/20">{'·'}</span>
+          <span>{'2D STAR CHART'}</span>
+        </p>
       </header>
 
-      {/* Subtle Interaction Hint */}
+      {/* Quiet Hovered Track Coordinate Readout or Drag Hint (renders cleanly below header) */}
       <div
         ref={hintRef}
-        aria-hidden="true"
         className={cn(
-          'pointer-events-none relative z-20 order-4 mx-auto mt-1 flex w-fit items-center gap-2 text-xs tracking-wide text-stellar-white/50 transition-all duration-500 min-[901px]:order-none',
-          hasDragged && 'translate-y-1 opacity-0',
+          'pointer-events-none relative z-20 order-4 min-[901px]:order-2 mx-auto mt-2.5 flex w-fit items-center gap-2 px-3 py-1 font-sans text-xs tracking-wide tabular-nums transition-opacity duration-300',
+          hoveredTrack
+            ? 'text-stellar-white/90 opacity-100'
+            : hasDragged
+              ? 'opacity-0'
+              : 'text-stellar-white/55 opacity-100',
         )}
       >
-        <MousePointerClick className="size-3.5" style={{ color: palette.accent }} />
-        <span>{'Drag to spin · hover a song'}</span>
+        <MousePointerClick className="size-3.5 shrink-0" style={{ color: palette.accent }} aria-hidden="true" />
+        {hoveredTrack ? (
+          <span>
+            {`${hoveredTrack.label} · LAT ${hoveredTrack.latDeg >= 0 ? '+' : ''}${hoveredTrack.latDeg}° · LON ${hoveredTrack.lonDeg >= 0 ? '+' : ''}${hoveredTrack.lonDeg}°`}
+          </span>
+        ) : (
+          <span>{'Drag to spin · hover a song'}</span>
+        )}
       </div>
 
       {/* Bottom Corner Editorial Band */}
@@ -213,7 +281,7 @@ export function VoidIntro() {
         {/* Bottom-Left Headline */}
         <h1
           ref={leadRef}
-          className="order-2 m-0 px-[clamp(20px,3.4vw,52px)] pt-2 font-heading text-[clamp(44px,5.6vw,84px)] leading-[0.94] font-normal tracking-[-0.02em] text-balance text-stellar-white min-[901px]:pointer-events-auto min-[901px]:col-1 min-[901px]:justify-self-start min-[901px]:px-0 min-[901px]:pt-0"
+          className="relative z-20 order-2 m-0 px-[clamp(20px,3.4vw,52px)] pt-2 font-heading text-[clamp(44px,5.6vw,84px)] leading-[0.94] font-normal tracking-[-0.02em] text-balance text-stellar-white min-[901px]:pointer-events-auto min-[901px]:col-1 min-[901px]:justify-self-start min-[901px]:px-0 min-[901px]:pt-0"
         >
           {'Every lyric'}
           <br />
@@ -229,7 +297,7 @@ export function VoidIntro() {
         {/* Bottom-Right Copy & CTAs */}
         <div
           ref={sideRef}
-          className="order-5 px-[clamp(20px,3.4vw,52px)] pt-4 pb-8 min-[901px]:pointer-events-auto min-[901px]:col-2 min-[901px]:max-w-[420px] min-[901px]:justify-self-end min-[901px]:px-0 min-[901px]:pt-0 min-[901px]:pb-0"
+          className="relative z-20 order-5 px-[clamp(20px,3.4vw,52px)] pt-4 pb-8 min-[901px]:pointer-events-auto min-[901px]:col-2 min-[901px]:max-w-[420px] min-[901px]:justify-self-end min-[901px]:px-0 min-[901px]:pt-0 min-[901px]:pb-0"
         >
           <figure className="m-0">
             <blockquote className="m-0 font-serif text-[clamp(17px,1.35vw,21px)] leading-[1.42] italic text-stellar-white/88">

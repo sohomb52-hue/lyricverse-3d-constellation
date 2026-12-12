@@ -1,15 +1,19 @@
 import { createRng, hashString } from '@/lib/lyricverse/rng'
+import { computeStanzas, type StanzaWindow } from './WordStarEngine'
 import type { ConstellationMode, LyricWord, Song } from './types'
 
 export const CONSTELLATION_MODES: ConstellationMode[] = ['organic', 'galaxy', 'wave', 'sequential']
 
-const MIN_2D_SEPARATION = 3.6
-const LABEL_CLEAR_X = 3.5
-const LABEL_CLEAR_Y = 1.9
+const MIN_NORM_SEPARATION = 0.24
+const LABEL_CLEAR_NORM_X = 0.26
+const LABEL_CLEAR_NORM_Y = 0.19
+const MAX_NORM_X = 0.84
+const MAX_NORM_Y = 0.68
 
 export interface ConstellationLayout {
   targets: Record<ConstellationMode, Float32Array>
   edges: Record<ConstellationMode, Uint32Array>
+  stanzas: StanzaWindow[]
   maxEdges: number
 }
 
@@ -63,25 +67,22 @@ export function buildLyricWords(song: Song, positions: Float32Array): LyricWord[
       position: [positions[o] ?? 0, positions[o + 1] ?? 0, 0],
       opacity: 0,
       glow: 0,
-      particleSize: 0.28,
+      particleSize: 0.085,
     }
   })
 }
 
 /**
- * ConstellationLayoutEngine computes flat 2D star coordinates (`z = 0`) for all
- * 4 modes while preserving exact chronological word order and sequential edges [i-1, i].
- *
- * Modes (all strictly 2D on the z=0 plane):
- * - organic: Meandering 2D celestial trail flowing across the starfield
- * - galaxy: Expanding 2D Archimedean spiral in chronological order
- * - wave: Flowing 2D sine ribbon wave across sweeps
- * - sequential: Compact 2D cluster expanding radially into an open galaxy
+ * ConstellationLayoutEngine computes bounded single-page 2D star-chart coordinates
+ * (`x in [-0.84, 0.84]`, `y in [-0.68, 0.68]`, `z = 0`) independently per active stanza.
+ * Completed stanzas vanish rather than scrolling or drifting off-screen, so every active
+ * constellation stays cleanly framed inside one viewport across desktop and mobile.
  */
 export class ConstellationLayoutEngine {
   compute(song: Song): ConstellationLayout {
     const wordCount = song.words.length
     const rng = createRng(hashString(song.id))
+    const stanzas = computeStanzas(song)
 
     const targets = {
       organic: new Float32Array(wordCount * 3),
@@ -95,94 +96,114 @@ export class ConstellationLayoutEngine {
       return {
         targets,
         edges: { organic: emptyEdges, galaxy: emptyEdges, wave: emptyEdges, sequential: emptyEdges },
+        stanzas: [],
         maxEdges: 0,
       }
     }
 
-    // 1. ORGANIC CONSTELLATION (2D): Spacious meandering celestial path on XY plane
-    let orgX = -4.0
-    let orgY = 1.4
-    let orgHeading = 0.18
-    let lastLine = -1
+    for (const stanza of stanzas) {
+      const start = stanza.wordStart
+      const end = stanza.wordEnd
+      const count = end - start + 1
+      const hasTwoLines = stanza.lineEnd > stanza.lineStart
 
-    for (let index = 0; index < wordCount; index++) {
-      const word = song.words[index]
-      const o = index * 3
-      const l = word.lineIndex
-
-      if (index === 0) {
-        targets.organic[o] = orgX
-        targets.organic[o + 1] = orgY
-        targets.organic[o + 2] = 0
-      } else {
-        const lineChanged = l !== lastLine
-        if (lineChanged) {
-          // Turn gracefully into a new phrase row below previous words
-          const baseDir = l % 2 === 0 ? 0.12 : Math.PI - 0.12
-          orgHeading = baseDir + (rng() - 0.5) * 0.36
-          orgY -= 3.4 + rng() * 0.6
-          orgX += Math.cos(orgHeading) * 3.8
+      // Split words per line within stanza
+      const linesInStanza: number[][] = []
+      let currentLineId = -1
+      for (let i = start; i <= end; i++) {
+        const lineId = song.words[i].lineIndex
+        if (lineId !== currentLineId) {
+          linesInStanza.push([i])
+          currentLineId = lineId
         } else {
-          orgHeading += (rng() - 0.5) * 0.34
-          const stepLen = 3.9 + rng() * 0.75
-          orgX += Math.cos(orgHeading) * stepLen
-          orgY += Math.sin(orgHeading) * stepLen * 0.45 - 0.35
+          linesInStanza[linesInStanza.length - 1].push(i)
         }
-
-        // Gently curve back toward central X corridor if trail wanders too wide
-        if (orgX > 18) orgHeading = Math.PI - 0.28 + (rng() - 0.5) * 0.25
-        if (orgX < -18) orgHeading = 0.28 + (rng() - 0.5) * 0.25
-
-        targets.organic[o] = orgX
-        targets.organic[o + 1] = orgY
-        targets.organic[o + 2] = 0
       }
-      lastLine = l
 
-      // 2. SPIRAL GALAXY (2D): Clean flat 2D spiral expanding chronologically
-      const spiralAngle = index * 0.72
-      const spiralRadius = 3.2 + Math.pow(index, 0.78) * 1.18
-      targets.galaxy[o] = Math.cos(spiralAngle) * spiralRadius
-      targets.galaxy[o + 1] = Math.sin(spiralAngle) * spiralRadius
-      targets.galaxy[o + 2] = 0
+      // 1. ORGANIC STAR-CHART (2D normalized): gentle flowing star trail
+      const verticalSpread = hasTwoLines ? 0.56 : 0.24
+      for (let row = 0; row < linesInStanza.length; row++) {
+        const rowWords = linesInStanza[row]
+        const rowCenterY =
+          linesInStanza.length === 1 ? 0 : (row / (linesInStanza.length - 1) - 0.5) * verticalSpread
+        const direction = row % 2 === 0 ? 1 : -1
+        for (let k = 0; k < rowWords.length; k++) {
+          const idx = rowWords[k]
+          const o = idx * 3
+          const t = rowWords.length === 1 ? 0.5 : k / (rowWords.length - 1)
+          const rawX = direction * ((t - 0.5) * 1.48) + (rng() - 0.5) * 0.08
+          const arcY = Math.sin(t * Math.PI) * (row % 2 === 0 ? -0.14 : 0.14)
+          const jitterY = (rng() - 0.5) * 0.16
+          targets.organic[o] = rawX
+          targets.organic[o + 1] = rowCenterY + arcY + jitterY
+          targets.organic[o + 2] = 0
+        }
+      }
 
-      // 3. WAVE CONSTELLATION (2D): Spacious 6-word serpentine wave rows on XY plane
-      const colsPerSweep = 6
-      const sweepIndex = Math.floor(index / colsPerSweep)
-      const colInSweep = index % colsPerSweep
-      const dir = sweepIndex % 2 === 0 ? 1 : -1
-      const normCol = colInSweep - (colsPerSweep - 1) / 2
-      targets.wave[o] = dir * normCol * 4.2
-      targets.wave[o + 1] = Math.sin(index * 0.75) * 1.25 + (3.2 - sweepIndex * 3.8)
-      targets.wave[o + 2] = 0
+      // 2. SPIRAL STAR-CHART (2D normalized): open clockwise single-turn spiral
+      for (let local = 0; local < count; local++) {
+        const idx = start + local
+        const o = idx * 3
+        const frac = count === 1 ? 0 : local / (count - 1)
+        const angle = -Math.PI * 0.8 + frac * Math.PI * 1.95
+        const radius = count === 1 ? 0 : 0.18 + frac * 0.58
+        targets.galaxy[o] = Math.cos(angle) * radius * 1.12
+        targets.galaxy[o + 1] = Math.sin(angle) * radius * 0.84
+        targets.galaxy[o + 2] = 0
+      }
 
-      // 4. EXPANDING GALAXY (`sequential`, 2D): Golden-angle radial expansion on XY plane
-      const expandRadius = 2.6 + Math.pow(index, 0.74) * 1.35
-      const goldenAngle = index * 2.399963229728653
-      targets.sequential[o] = Math.cos(goldenAngle) * expandRadius
-      targets.sequential[o + 1] = Math.sin(goldenAngle) * expandRadius
-      targets.sequential[o + 2] = 0
+      // 3. WAVE STAR-CHART (2D normalized): crisp serpentine celestial wave
+      for (let row = 0; row < linesInStanza.length; row++) {
+        const rowWords = linesInStanza[row]
+        const baseY = linesInStanza.length === 1 ? 0 : row === 0 ? -0.24 : 0.24
+        for (let k = 0; k < rowWords.length; k++) {
+          const idx = rowWords[k]
+          const o = idx * 3
+          const t = rowWords.length === 1 ? 0.5 : k / (rowWords.length - 1)
+          const dir = row % 2 === 0 ? 1 : -1
+          targets.wave[o] = dir * ((t - 0.5) * 1.52)
+          targets.wave[o + 1] = baseY + Math.sin(t * Math.PI * 2 + row * 1.1) * 0.18
+          targets.wave[o + 2] = 0
+        }
+      }
+
+      // 4. RADIAL / CLUSTER STAR-CHART (sequential, 2D normalized): golden-angle ephemeris
+      for (let local = 0; local < count; local++) {
+        const idx = start + local
+        const o = idx * 3
+        if (count === 1) {
+          targets.sequential[o] = 0
+          targets.sequential[o + 1] = 0
+          targets.sequential[o + 2] = 0
+        } else {
+          const frac = (local + 0.5) / count
+          const radius = 0.16 + Math.sqrt(frac) * 0.6
+          const angle = local * 2.399963229728653 - Math.PI * 0.35
+          targets.sequential[o] = Math.cos(angle) * radius * 1.1
+          targets.sequential[o + 1] = Math.sin(angle) * radius * 0.86
+          targets.sequential[o + 2] = 0
+        }
+      }
+
+      // Deconflict + clamp strictly within [-0.84, 0.84] x [-0.68, 0.68] per stanza
+      for (const mode of CONSTELLATION_MODES) {
+        normalizeAndDeconflictStanza2D(targets[mode], start, end)
+      }
     }
 
-    centerPositions2D(targets.organic, wordCount)
-    centerPositions2D(targets.wave, wordCount)
-
-    for (const mode of CONSTELLATION_MODES) {
-      deconflictPositions2D(targets[mode], wordCount)
-    }
-
-    const chronologicalEdges = buildChronologicalEdges(wordCount)
+    const edgesPerStanza = buildStanzaChronologicalEdges(stanzas)
     const edges = {
-      organic: chronologicalEdges,
-      galaxy: chronologicalEdges,
-      wave: chronologicalEdges,
-      sequential: chronologicalEdges,
+      organic: edgesPerStanza,
+      galaxy: edgesPerStanza,
+      wave: edgesPerStanza,
+      sequential: edgesPerStanza,
     } satisfies Record<ConstellationMode, Uint32Array>
 
     return {
       targets,
       edges,
-      maxEdges: chronologicalEdges.length / 2,
+      stanzas,
+      maxEdges: edgesPerStanza.length / 2,
     }
   }
 }
@@ -193,86 +214,121 @@ export function computeConstellationLayout(song: Song): ConstellationLayout {
   return constellationLayoutEngine.compute(song)
 }
 
-function centerPositions2D(positions: Float32Array, count: number) {
-  if (count === 0) return
-  let sx = 0
-  let sy = 0
-  for (let i = 0; i < count; i++) {
-    const o = i * 3
-    sx += positions[o]
-    sy += positions[o + 1]
-    positions[o + 2] = 0
-  }
-  const cx = sx / count
-  const cy = sy / count
-  for (let i = 0; i < count; i++) {
-    const o = i * 3
-    positions[o] -= cx
-    positions[o + 1] -= cy
-  }
-}
+function normalizeAndDeconflictStanza2D(positions: Float32Array, start: number, end: number) {
+  const count = end - start + 1
+  if (count <= 0) return
 
-/**
- * Separates nearby stars on the 2D XY plane (`z = 0`) using accumulated symmetric
- * repulsion forces so neither stars nor horizontal word labels ever overlap.
- */
-function deconflictPositions2D(positions: Float32Array, count: number) {
-  if (count < 2) return
-  const minSq = MIN_2D_SEPARATION * MIN_2D_SEPARATION
+  if (count === 1) {
+    const o = start * 3
+    positions[o] = 0
+    positions[o + 1] = 0
+    positions[o + 2] = 0
+    return
+  }
+
   const dispX = new Float32Array(count)
   const dispY = new Float32Array(count)
+  const minSq = MIN_NORM_SEPARATION * MIN_NORM_SEPARATION
 
-  for (let pass = 0; pass < 32; pass++) {
+  for (let pass = 0; pass < 26; pass++) {
     dispX.fill(0)
     dispY.fill(0)
     let anyOverlap = false
 
-    for (let i = 0; i < count; i++) {
-      const ix = i * 3
-      for (let j = i + 1; j < count; j++) {
-        const jx = j * 3
+    for (let li = 0; li < count; li++) {
+      const ix = (start + li) * 3
+      for (let lj = li + 1; lj < count; lj++) {
+        const jx = (start + lj) * 3
         let dx = positions[jx] - positions[ix]
         let dy = positions[jx + 1] - positions[ix + 1]
         let dSq = dx * dx + dy * dy
 
-        const overlapsBox = Math.abs(dx) < LABEL_CLEAR_X && Math.abs(dy) < LABEL_CLEAR_Y
+        const overlapsBox = Math.abs(dx) < LABEL_CLEAR_NORM_X && Math.abs(dy) < LABEL_CLEAR_NORM_Y
         if (dSq < minSq || overlapsBox) {
           anyOverlap = true
-          if (dSq < 0.0004) {
-            dx = (i + j) % 2 === 0 ? 1.0 : -1.0
-            dy = 0.75
+          if (dSq < 0.0001) {
+            dx = (li + lj) % 2 === 0 ? 0.14 : -0.14
+            dy = 0.12
             dSq = dx * dx + dy * dy
           }
           const dist = Math.sqrt(dSq)
-          const radialDeficit = Math.max(0, MIN_2D_SEPARATION - dist)
+          const radialDeficit = Math.max(0, MIN_NORM_SEPARATION - dist)
           const boxDeficit = overlapsBox
-            ? Math.min(LABEL_CLEAR_X - Math.abs(dx), LABEL_CLEAR_Y - Math.abs(dy))
+            ? Math.min(LABEL_CLEAR_NORM_X - Math.abs(dx), LABEL_CLEAR_NORM_Y - Math.abs(dy))
             : 0
-          const push = Math.max(radialDeficit, boxDeficit) * 0.52
+          const push = Math.max(radialDeficit, boxDeficit) * 0.45
           const nx = dx / dist
           const ny = dy / dist
-          dispX[i] -= nx * push
-          dispY[i] -= ny * push
-          dispX[j] += nx * push
-          dispY[j] += ny * push
+          dispX[li] -= nx * push
+          dispY[li] -= ny * push
+          dispX[lj] += nx * push
+          dispY[lj] += ny * push
         }
       }
     }
 
     if (!anyOverlap) break
-    for (let i = 0; i < count; i++) {
-      const o = i * 3
-      positions[o] += dispX[i]
-      positions[o + 1] += dispY[i]
+    for (let l = 0; l < count; l++) {
+      const o = (start + l) * 3
+      positions[o] = clamp(positions[o] + dispX[l], -MAX_NORM_X, MAX_NORM_X)
+      positions[o + 1] = clamp(positions[o + 1] + dispY[l], -MAX_NORM_Y, MAX_NORM_Y)
       positions[o + 2] = 0
     }
   }
+
+  // Center bounding box cleanly around (0, 0) within single-page normalized bounds
+  let minX = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (let i = start; i <= end; i++) {
+    const o = i * 3
+    if (positions[o] < minX) minX = positions[o]
+    if (positions[o] > maxX) maxX = positions[o]
+    if (positions[o + 1] < minY) minY = positions[o + 1]
+    if (positions[o + 1] > maxY) maxY = positions[o + 1]
+  }
+
+  const cx = (minX + maxX) * 0.5
+  const cy = (minY + maxY) * 0.5
+  const halfSpanX = Math.max(0.01, (maxX - minX) * 0.5)
+  const halfSpanY = Math.max(0.01, (maxY - minY) * 0.5)
+  const scaleX = halfSpanX > MAX_NORM_X ? MAX_NORM_X / halfSpanX : 1
+  const scaleY = halfSpanY > MAX_NORM_Y ? MAX_NORM_Y / halfSpanY : 1
+
+  for (let i = start; i <= end; i++) {
+    const o = i * 3
+    positions[o] = clamp((positions[o] - cx) * scaleX, -MAX_NORM_X, MAX_NORM_X)
+    positions[o + 1] = clamp((positions[o + 1] - cy) * scaleY, -MAX_NORM_Y, MAX_NORM_Y)
+    positions[o + 2] = 0
+  }
+}
+
+function clamp(v: number, min: number, max: number) {
+  return Math.min(Math.max(v, min), max)
 }
 
 /**
- * Strictly chronological edge list: connects word[0]->word[1]->word[2]->...
- * Never creates shortcuts or random connections between non-adjacent words.
+ * Connects consecutive words strictly within each stanza (`word[start]->...->word[end]`).
+ * Stanza boundaries never draw stray cross-screen edges to cleared previous stanzas.
  */
+export function buildStanzaChronologicalEdges(stanzas: readonly StanzaWindow[]): Uint32Array {
+  let edgeCount = 0
+  for (const s of stanzas) {
+    if (s.wordEnd > s.wordStart) edgeCount += s.wordEnd - s.wordStart
+  }
+  if (edgeCount === 0) return new Uint32Array(0)
+  const pairs = new Uint32Array(edgeCount * 2)
+  let ptr = 0
+  for (const s of stanzas) {
+    for (let i = s.wordStart + 1; i <= s.wordEnd; i++) {
+      pairs[ptr++] = i - 1
+      pairs[ptr++] = i
+    }
+  }
+  return pairs
+}
+
 export function buildChronologicalEdges(wordCount: number): Uint32Array {
   if (wordCount < 2) return new Uint32Array(0)
   const pairs = new Uint32Array((wordCount - 1) * 2)

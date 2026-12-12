@@ -36,7 +36,7 @@ export function LyricHud() {
     const isYouTubeMissingTranscript = song.origin === 'youtube' || snap.activeKind === 'youtube'
     return (
       <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex flex-col items-center gap-3 px-6 text-center md:bottom-40">
-        <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2.5 rounded-2xl border border-white/15 bg-void-black/80 px-5 py-4 text-sm text-stellar-white/85 shadow-xl backdrop-blur-md">
+        <div className="pointer-events-auto flex max-w-lg flex-col items-center gap-2.5 rounded-2xl border border-white/15 bg-void-black/92 px-5 py-4 text-sm text-stellar-white/85 shadow-xl">
           <p className="leading-relaxed">
             {isYouTubeMissingTranscript
               ? "We couldn't find an authorised transcript for this video. You can still use LYRICVERSE with an audio file and lyrics you have permission to process."

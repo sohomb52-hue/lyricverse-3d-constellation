@@ -81,12 +81,20 @@ export class LyricEngine {
     return this.wordStarEngine.getStars()
   }
 
+  getStanzas() {
+    return this.wordStarEngine.getStanzas()
+  }
+
   getWords(): readonly LyricWord[] {
     return this.wordStarEngine.getLyricWords()
   }
 
   getWord(index: number): LyricWord | null {
     return this.wordStarEngine.getWord(index)
+  }
+
+  evaluateConnectionsAt(time: number, minVisibleIndex: number, maxVisibleIndex: number) {
+    return this.connectionEngine.evaluateAt(time, minVisibleIndex, maxVisibleIndex)
   }
 
   /**
@@ -119,8 +127,17 @@ export class LyricEngine {
       }
     }
 
-    const { activeWords, visibleStars, renderedStarCount } = this.wordStarEngine.evaluateAt(this.song, time)
-    const connections = this.connectionEngine.evaluateAt(time)
+    const {
+      activeWords,
+      visibleStars,
+      renderedStarCount,
+      minVisibleIndex,
+      maxVisibleIndex,
+    } = this.wordStarEngine.evaluateAt(this.song, time)
+    const connections =
+      maxVisibleIndex >= minVisibleIndex
+        ? this.connectionEngine.evaluateAt(time, minVisibleIndex, maxVisibleIndex)
+        : { visibleConnections: [], completedConnectionCount: 0, activeConnectionCount: 0 }
 
     return {
       currentWordIndex: activeWordIndexAt(this.song, time),

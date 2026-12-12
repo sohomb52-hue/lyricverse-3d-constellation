@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { CosmicEventTracker } from '../../../lib/lyricverse/constellation/events'
 import { parseYouTubeUrl } from '../../../lib/lyricverse/youtube-url'
 import { ConstellationConnectionEngine } from './ConstellationConnectionEngine'
+import { CONSTELLATION_MODES, computeConstellationLayout } from './ConstellationLayoutEngine'
+import { LyricEngine } from './LyricEngine'
 import { LrcParseError, parseLrc } from './LyricParser'
-import { latestStartedWordIndexAt } from './WordStarEngine'
+import { STATE_GLOW, STATE_LABEL, WORD_STATE_STRIDE, WordStarEngine, latestStartedWordIndexAt, sampleWordWindowState } from './WordStarEngine'
 
 const SAMPLE_LRC = `[ti:LYRICVERSE TEST]
 [ar:Demo Artist]
@@ -115,3 +117,54 @@ test('synchronizes word progression, sequential connections, and seek forward/ba
   const evalBack = conn.evaluateAt(0.5)
   assert.ok(evalBack.completedConnectionCount < 4)
 })
+
+test('computes normalized single-page 2D layout within viewport bounds across all modes', () => {
+  const song = parseLrc(SAMPLE_LRC, { origin: 'youtube' })
+  const layout = computeConstellationLayout(song)
+  for (const mode of CONSTELLATION_MODES) {
+    const coords = layout.targets[mode]
+    for (let i = 0; i < song.words.length; i++) {
+      const x = coords[i * 3]
+      const y = coords[i * 3 + 1]
+      const z = coords[i * 3 + 2]
+      assert.equal(z, 0, `${mode} star ${i} must lie flat in 2D z=0`)
+      assert.ok(Math.abs(x) <= 0.8401, `${mode} x=${x} out of bounds`)
+      assert.ok(Math.abs(y) <= 0.6801, `${mode} y=${y} out of bounds`)
+    }
+  }
+})
+
+test('keeps starSize compact and clears completed stanzas completely to 0 opacity', () => {
+  // Multi-stanza LRC separated by > 2s musical gaps so stanza boundaries split deterministically
+  const multiStanza = `[00:00.00]Across the silent universe
+[00:02.00]drifting home
+[00:06.00]Next stanza rises bright`
+  const song = parseLrc(multiStanza)
+  const engine = new LyricEngine()
+  engine.setSong(song)
+
+  // At t=0.5s inside stanza 0: word 0 visible, compact starSize <= 0.25
+  const early = engine.evaluateAt(0.5)
+  assert.ok(early.visibleStars.length >= 1)
+  for (const star of early.visibleStars) {
+    assert.ok(star.starSize <= 0.25, `expected pinpoint starSize <= 0.25, got ${star.starSize}`)
+  }
+
+  // At t=6.4s inside stanza 1: previous stanza 0 stars must be strictly 0 opacity / omitted
+  const later = engine.evaluateAt(6.4)
+  assert.ok(later.visibleStars.every((s) => s.stanzaIndex === 1))
+  const starEngine = new WordStarEngine()
+  starEngine.setSong(song, computeConstellationLayout(song).targets.organic)
+  const stanzas = starEngine.getStanzas()
+  assert.equal(stanzas.length, 2)
+
+  const scratch = new Float32Array(WORD_STATE_STRIDE)
+  sampleWordWindowState(song.words, 0, latestStartedWordIndexAt(song.words, 6.4), 6.4, scratch, 0, stanzas[1])
+  assert.equal(scratch[STATE_LABEL], 0)
+  assert.equal(scratch[STATE_GLOW], 0)
+
+  // Seeking back to stanza 0 restores stanza 0 stars immediately
+  const rewound = engine.evaluateAt(0.5)
+  assert.ok(rewound.visibleStars.some((s) => s.stanzaIndex === 0))
+})
+

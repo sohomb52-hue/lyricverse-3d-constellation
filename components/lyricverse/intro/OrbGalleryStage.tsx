@@ -3,7 +3,7 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import * as THREE from 'three'
 import type { Palette } from '@/lib/lyricverse/constellation/palettes'
-import { ORB_THUMBNAIL_URLS } from '@/lib/lyricverse/orb-songs'
+import { ORB_THUMBNAIL_URLS, ORB_TRACK_LABELS } from '@/lib/lyricverse/orb-songs'
 
 const COLS = 12
 const ROWS = 8
@@ -13,16 +13,23 @@ const SPHERE = {
   R: 1,
   nEquator: 20,
   latLimit: 84,
-  gap: 0.1,
+  gap: 0.12,
 } as const
 
 const ASPECTS = [1.62, 1.56, 1.5, 1.5, 1.5, 1.44, 1.38, 1.32] as const
-const HOVER_POP = 1.12
+const HOVER_POP = 1.13
 const AUTO_ROTATION_RAD_PER_SEC = (Math.PI * 2) / 22
 const REST_PITCH = 0.24
 const REST_TILT_Z = -0.26
 const SEG = 7
 const PER = 4 * (SEG + 1)
+
+export interface OrbHoverInfo {
+  tileIndex: number
+  label: string
+  latDeg: number
+  lonDeg: number
+}
 
 interface CardRecord {
   lat: number
@@ -42,6 +49,7 @@ interface OrbGalleryStageProps {
   reduceMotion: boolean
   clearanceRefs: readonly RefObject<HTMLElement | null>[]
   onFirstDrag?: () => void
+  onHoverChange?: (info: OrbHoverInfo | null) => void
 }
 
 function mulberry32(seed: number) {
@@ -84,13 +92,13 @@ function buildCards(): CardRecord[] {
       const ca = Math.cos(roll)
       const sa = Math.abs(Math.sin(roll))
       let w = Math.min(maxW / (ca + sa / asp), maxH / (ca / asp + sa))
-      w *= rr(r, 0.86, 0.96)
+      w *= rr(r, 0.85, 0.95)
       const h = w / asp
       const slackLon = Math.max(0, (cellW - (w * ca + h * sa)) / 2)
       out.push({
         lat,
         lon: off + (i / n) * Math.PI * 2 + (slackLon / cl) * rr(r, -0.85, 0.85),
-        rad: SPHERE.R * (1 + rr(r, 0, 0.02)),
+        rad: SPHERE.R * (1 + rr(r, 0.006, 0.024)),
         w,
         h,
         roll,
@@ -206,6 +214,197 @@ function writeCard(pos: Float32Array, c: CardRecord, scale: number, radMul: numb
   }
 }
 
+/**
+ * Builds spherical latitude/longitude graticule lines, intersection surface nodes,
+ * polar axis needles, and sweeping geodesic arcs anchored inside spinGroup.
+ */
+function buildGlobeGraticule(accentColor: string, ringColor: string) {
+  const rGrid = 0.945
+  const lonCount = 12
+  const latDegs = [-60, -35, -15, 0, 15, 35, 60]
+  const segs = 48
+
+  const lineVerts: number[] = []
+  const nodeVerts: number[] = []
+
+  // Longitudinal meridians
+  for (let m = 0; m < lonCount; m++) {
+    const lon = (m / lonCount) * Math.PI * 2
+    const cs = Math.cos(lon)
+    const sn = Math.sin(lon)
+    for (let s = 0; s < segs; s++) {
+      const a0 = -Math.PI / 2 + (s / segs) * Math.PI
+      const a1 = -Math.PI / 2 + ((s + 1) / segs) * Math.PI
+      lineVerts.push(
+        rGrid * Math.cos(a0) * sn,
+        rGrid * Math.sin(a0),
+        rGrid * Math.cos(a0) * cs,
+        rGrid * Math.cos(a1) * sn,
+        rGrid * Math.sin(a1),
+        rGrid * Math.cos(a1) * cs,
+      )
+    }
+  }
+
+  // Latitude parallels & intersection nodes
+  for (const deg of latDegs) {
+    const lat = (deg * Math.PI) / 180
+    const y = rGrid * Math.sin(lat)
+    const rad = rGrid * Math.cos(lat)
+    for (let s = 0; s < segs; s++) {
+      const t0 = (s / segs) * Math.PI * 2
+      const t1 = ((s + 1) / segs) * Math.PI * 2
+      lineVerts.push(
+        rad * Math.sin(t0),
+        y,
+        rad * Math.cos(t0),
+        rad * Math.sin(t1),
+        y,
+        rad * Math.cos(t1),
+      )
+    }
+    for (let m = 0; m < lonCount; m++) {
+      const lon = (m / lonCount) * Math.PI * 2
+      const nr = 1.032
+      nodeVerts.push(
+        nr * Math.cos(lat) * Math.sin(lon),
+        nr * Math.sin(lat),
+        nr * Math.cos(lat) * Math.cos(lon),
+      )
+    }
+  }
+
+  // Polar axis spires
+  lineVerts.push(0, -1.36, 0, 0, 1.36, 0)
+
+  const gridGeo = new THREE.BufferGeometry()
+  gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(lineVerts, 3))
+  const gridMat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(ringColor),
+    transparent: true,
+    opacity: 0.24,
+  })
+  const gridLines = new THREE.LineSegments(gridGeo, gridMat)
+
+  const nodeGeo = new THREE.BufferGeometry()
+  nodeGeo.setAttribute('position', new THREE.Float32BufferAttribute(nodeVerts, 3))
+  const nodeMat = new THREE.PointsMaterial({
+    color: new THREE.Color(accentColor),
+    size: 0.028,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.72,
+  })
+  const nodePoints = new THREE.Points(nodeGeo, nodeMat)
+
+  // Four subtle great-circle telemetry arcs around the exterior
+  const arcVerts: number[] = []
+  const arcPairs: [[number, number], [number, number]][] = [
+    [
+      [0.45, -0.6],
+      [-0.35, 0.9],
+    ],
+    [
+      [-0.5, 1.9],
+      [0.65, 3.3],
+    ],
+    [
+      [0.2, 4.1],
+      [-0.6, 5.5],
+    ],
+    [
+      [-0.2, -2.4],
+      [0.55, -0.8],
+    ],
+  ]
+
+  const v0 = new THREE.Vector3()
+  const v1 = new THREE.Vector3()
+  const vMid = new THREE.Vector3()
+  const arcSteps = 22
+  for (const [[lat0, lon0], [lat1, lon1]] of arcPairs) {
+    v0.set(
+      Math.cos(lat0) * Math.sin(lon0),
+      Math.sin(lat0),
+      Math.cos(lat0) * Math.cos(lon0),
+    ).normalize()
+    v1.set(
+      Math.cos(lat1) * Math.sin(lon1),
+      Math.sin(lat1),
+      Math.cos(lat1) * Math.cos(lon1),
+    ).normalize()
+
+    for (let s = 0; s < arcSteps; s++) {
+      const f0 = s / arcSteps
+      const f1 = (s + 1) / arcSteps
+      const lift0 = 1.035 + Math.sin(f0 * Math.PI) * 0.11
+      const lift1 = 1.035 + Math.sin(f1 * Math.PI) * 0.11
+      vMid.copy(v0).lerp(v1, f0).normalize().multiplyScalar(lift0)
+      arcVerts.push(vMid.x, vMid.y, vMid.z)
+      vMid.copy(v0).lerp(v1, f1).normalize().multiplyScalar(lift1)
+      arcVerts.push(vMid.x, vMid.y, vMid.z)
+    }
+  }
+
+  const arcGeo = new THREE.BufferGeometry()
+  arcGeo.setAttribute('position', new THREE.Float32BufferAttribute(arcVerts, 3))
+  const arcMat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(accentColor),
+    transparent: true,
+    opacity: 0.4,
+  })
+  const arcLines = new THREE.LineSegments(arcGeo, arcMat)
+
+  return {
+    gridLines,
+    nodePoints,
+    arcLines,
+    geometries: [gridGeo, nodeGeo, arcGeo],
+    materials: [gridMat, nodeMat, arcMat],
+  }
+}
+
+function buildOrbitalTrack(radius: number, withDegreeTicks: boolean, color: string, opacity: number) {
+  const segs = 96
+  const verts: number[] = []
+  for (let s = 0; s < segs; s++) {
+    const t0 = (s / segs) * Math.PI * 2
+    const t1 = ((s + 1) / segs) * Math.PI * 2
+    verts.push(
+      Math.cos(t0) * radius,
+      0,
+      Math.sin(t0) * radius,
+      Math.cos(t1) * radius,
+      0,
+      Math.sin(t1) * radius,
+    )
+  }
+
+  if (withDegreeTicks) {
+    for (let deg = 0; deg < 360; deg += 5) {
+      const rad = (deg * Math.PI) / 180
+      const len = deg % 30 === 0 ? 0.048 : deg % 15 === 0 ? 0.028 : 0.014
+      verts.push(
+        Math.cos(rad) * radius,
+        0,
+        Math.sin(rad) * radius,
+        Math.cos(rad) * (radius + len),
+        0,
+        Math.sin(rad) * (radius + len),
+      )
+    }
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  const mat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(color),
+    transparent: true,
+    opacity,
+  })
+  return { line: new THREE.LineSegments(geo, mat), geo, mat }
+}
+
 function drawCoverImage(
   ctx: CanvasRenderingContext2D,
   im: HTMLImageElement,
@@ -242,17 +441,44 @@ function clearTo(cx: number, cy: number, el: HTMLElement | null) {
   return Math.hypot(dx, dy)
 }
 
-export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstDrag }: OrbGalleryStageProps) {
+export function OrbGalleryStage({
+  palette,
+  reduceMotion,
+  clearanceRefs,
+  onFirstDrag,
+  onHoverChange,
+}: OrbGalleryStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const themeTintRef = useRef(new THREE.Color('#ffffff'))
   const backdropRef = useRef(palette.backdrop)
+  const accentRef = useRef(palette.accent)
+  const ringRef = useRef(palette.ring)
   const reduceRef = useRef(reduceMotion)
   const dragCallbackRef = useRef(onFirstDrag)
+  const hoverCallbackRef = useRef(onHoverChange)
+  const paletteMaterialsRef = useRef<{
+    coreMat?: THREE.MeshBasicMaterial
+    gridMat?: THREE.LineBasicMaterial
+    nodeMat?: THREE.PointsMaterial
+    arcMat?: THREE.LineBasicMaterial
+    ringMats: THREE.LineBasicMaterial[]
+    beaconMats: THREE.MeshBasicMaterial[]
+  }>({ ringMats: [], beaconMats: [] })
 
   useEffect(() => {
     const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(palette.glass), 0.14)
     themeTintRef.current.copy(tint)
     backdropRef.current = palette.backdrop
+    accentRef.current = palette.accent
+    ringRef.current = palette.ring
+
+    const pm = paletteMaterialsRef.current
+    pm.coreMat?.color.set(palette.backdrop)
+    pm.gridMat?.color.set(palette.ring)
+    pm.nodeMat?.color.set(palette.accent)
+    pm.arcMat?.color.set(palette.accent)
+    for (const m of pm.ringMats) m.color.set(palette.accent)
+    for (const m of pm.beaconMats) m.color.set(palette.chorus)
   }, [palette])
 
   useEffect(() => {
@@ -262,6 +488,10 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
   useEffect(() => {
     dragCallbackRef.current = onFirstDrag
   }, [onFirstDrag])
+
+  useEffect(() => {
+    hoverCallbackRef.current = onHoverChange
+  }, [onHoverChange])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -285,12 +515,16 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       return
     }
 
+    const glCtx = renderer.getContext()
+    const glRenderer = String(glCtx.getParameter(glCtx.RENDERER) || '')
+    const isSoftwareGl = /SwiftShader|llvmpipe|Software/i.test(glRenderer)
+
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.setClearColor(0x000000, 0)
 
     const maxTex = renderer.capabilities.maxTextureSize || 4096
-    const tileW = maxTex >= 4608 ? 384 : 256
-    const tileH = maxTex >= 4608 ? 256 : 170
+    const tileW = isSoftwareGl ? 192 : maxTex >= 4608 ? 384 : 256
+    const tileH = isSoftwareGl ? 128 : maxTex >= 4608 ? 256 : 170
 
     const atlasCanvas = document.createElement('canvas')
     atlasCanvas.width = tileW * COLS
@@ -304,7 +538,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
     const atlasTex = new THREE.CanvasTexture(atlasCanvas)
     atlasTex.flipY = false
     atlasTex.colorSpace = THREE.SRGBColorSpace
-    atlasTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+    atlasTex.anisotropy = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy())
     atlasTex.minFilter = THREE.LinearMipmapLinearFilter
     atlasTex.magFilter = THREE.LinearFilter
     atlasTex.generateMipmaps = true
@@ -364,7 +598,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     geo.setAttribute('color', colAttr)
     geo.setIndex(new THREE.BufferAttribute(idx, 1))
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.35)
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.45)
 
     const mat = new THREE.MeshBasicMaterial({
       map: atlasTex,
@@ -374,12 +608,103 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
     })
     const cardMesh = new THREE.Mesh(geo, mat)
 
-    // Outer celestial axial tilt group + inner spin group so the tilted orb spins on its own axis
+    // 1. Inner dark occulting sphere separating front tiles cleanly from back hemisphere
+    const coreGeo = new THREE.SphereGeometry(0.905, 32, 24)
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(backdropRef.current),
+      transparent: true,
+      opacity: 0.94,
+    })
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat)
+
+    // 2. Spherical lat/lon graticule, surface intersection nodes & geodesic telemetry arcs
+    const graticule = buildGlobeGraticule(accentRef.current, ringRef.current)
+
+    // Outer celestial axial tilt group + inner spin group
     const tiltGroup = new THREE.Group()
     tiltGroup.rotation.set(REST_PITCH, 0, REST_TILT_Z)
     const spinGroup = new THREE.Group()
+    spinGroup.add(coreMesh)
+    spinGroup.add(graticule.gridLines)
+    spinGroup.add(graticule.nodePoints)
+    spinGroup.add(graticule.arcLines)
     spinGroup.add(cardMesh)
     tiltGroup.add(spinGroup)
+
+    // 3. Three tilted orbital tracks around the tilted sphere with luminous satellite beacons
+    const orbitalConfigs = [
+      { radius: 1.16, ticks: true, tiltX: 0.04, tiltY: 0, tiltZ: 0, opacity: 0.42, speed: 0.34, beacons: 2 },
+      { radius: 1.27, ticks: false, tiltX: 0.44, tiltY: 0.18, tiltZ: 0.28, opacity: 0.24, speed: -0.22, beacons: 1 },
+      { radius: 1.38, ticks: false, tiltX: -0.52, tiltY: 0.45, tiltZ: -0.18, opacity: 0.18, speed: 0.16, beacons: 1 },
+    ] as const
+
+    const orbitalGroups: Array<{ group: THREE.Group; speed: number }> = []
+    const extraGeos: THREE.BufferGeometry[] = [coreGeo, ...graticule.geometries]
+    const extraMats: THREE.Material[] = [coreMat, ...graticule.materials]
+    const ringMats: THREE.LineBasicMaterial[] = []
+    const beaconMats: THREE.MeshBasicMaterial[] = []
+
+    const beaconGeo = new THREE.SphereGeometry(0.017, 10, 10)
+    extraGeos.push(beaconGeo)
+
+    for (const cfg of orbitalConfigs) {
+      const og = new THREE.Group()
+      og.rotation.set(cfg.tiltX, cfg.tiltY, cfg.tiltZ)
+      const track = buildOrbitalTrack(cfg.radius, cfg.ticks, accentRef.current, cfg.opacity)
+      og.add(track.line)
+      extraGeos.push(track.geo)
+      extraMats.push(track.mat)
+      ringMats.push(track.mat)
+
+      for (let b = 0; b < cfg.beacons; b++) {
+        const bMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(palette.chorus),
+          transparent: true,
+          opacity: 0.9,
+        })
+        const bMesh = new THREE.Mesh(beaconGeo, bMat)
+        const angle = (b / cfg.beacons) * Math.PI * 2 + 0.6
+        bMesh.position.set(Math.cos(angle) * cfg.radius, 0, Math.sin(angle) * cfg.radius)
+        og.add(bMesh)
+        extraMats.push(bMat)
+        beaconMats.push(bMat)
+      }
+
+      tiltGroup.add(og)
+      orbitalGroups.push({ group: og, speed: cfg.speed })
+    }
+
+    // 4. Outer subtle camera-facing Fresnel rim circle framing the orb boundary
+    const rimVerts: number[] = []
+    const rimSegs = 96
+    const rimR = 1.055
+    for (let s = 0; s < rimSegs; s++) {
+      const a0 = (s / rimSegs) * Math.PI * 2
+      const a1 = ((s + 1) / rimSegs) * Math.PI * 2
+      rimVerts.push(Math.cos(a0) * rimR, Math.sin(a0) * rimR, 0, Math.cos(a1) * rimR, Math.sin(a1) * rimR, 0)
+    }
+    const rimGeo = new THREE.BufferGeometry()
+    rimGeo.setAttribute('position', new THREE.Float32BufferAttribute(rimVerts, 3))
+    const rimMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(accentRef.current),
+      transparent: true,
+      opacity: 0.16,
+    })
+    const rimCircle = new THREE.LineSegments(rimGeo, rimMat)
+    extraGeos.push(rimGeo)
+    extraMats.push(rimMat)
+    ringMats.push(rimMat)
+    scene.add(rimCircle)
+
+    paletteMaterialsRef.current = {
+      coreMat,
+      gridMat: graticule.materials[0] as THREE.LineBasicMaterial,
+      nodeMat: graticule.materials[1] as THREE.PointsMaterial,
+      arcMat: graticule.materials[2] as THREE.LineBasicMaterial,
+      ringMats,
+      beaconMats,
+    }
+
     scene.add(tiltGroup)
 
     // Populate atlas progressively with real YouTube music video thumbnails
@@ -408,26 +733,27 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       const alpha = Math.asin(1 / D)
       let diameter: number
       if (window.innerWidth <= 900) {
-        diameter = Math.min(0.95 * w, 0.96 * h)
+        diameter = Math.min(0.86 * w, 0.86 * h)
         tiltGroup.position.y = 0
       } else {
         const cx = w / 2
         const cy = h / 2
         let clearanceRadius = Number.POSITIVE_INFINITY
         for (const ref of clearanceRefs) {
-          clearanceRadius = Math.min(clearanceRadius, clearTo(cx, cy, ref.current) + 28)
+          clearanceRadius = Math.min(clearanceRadius, clearTo(cx, cy, ref.current) + 20)
         }
-        const preferredRadius = Math.min(0.36 * w, 0.43 * h)
-        const radius = Math.max(preferredRadius * 0.88, Math.min(preferredRadius, clearanceRadius))
-        diameter = 2 * Math.max(150, radius)
-        tiltGroup.position.y = 0.04
+        const preferredRadius = Math.min(0.30 * w, 0.37 * h)
+        const radius = Math.max(preferredRadius * 0.85, Math.min(preferredRadius, clearanceRadius))
+        diameter = 2 * Math.max(145, radius)
+        tiltGroup.position.y = -0.025
       }
+      rimCircle.position.copy(tiltGroup.position)
       const halfFov = Math.atan((Math.tan(alpha) * h) / diameter)
       camera.fov = Math.max(4, Math.min(100, (halfFov * 2 * 180) / Math.PI))
       camera.aspect = w / h
       camera.position.set(0, 0, D)
       camera.updateProjectionMatrix()
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2))
       renderer.setSize(w, h, false)
     }
 
@@ -444,7 +770,7 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       window.matchMedia('(hover:hover) and (pointer:fine)').matches
     const raycaster = new THREE.Raycaster()
     const ndc = new THREE.Vector2()
-    const hoverBall = new THREE.Sphere(new THREE.Vector3(), 1.06)
+    const hoverBall = new THREE.Sphere(new THREE.Vector3(), 1.08)
     const hitPt = new THREE.Vector3()
     const scratchColor = new THREE.Color()
     let hoverPos: { x: number; y: number } | null = null
@@ -554,6 +880,20 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
         if (hoverIdx >= 0) live.add(hoverIdx)
         if (want >= 0) live.add(want)
         hoverIdx = want
+        if (hoverIdx >= 0 && cards[hoverIdx]) {
+          const card = cards[hoverIdx]
+          const latDeg = Math.round((card.lat * 180) / Math.PI)
+          const rawLon = Math.round((card.lon * 180) / Math.PI) % 360
+          const lonDeg = rawLon > 180 ? rawLon - 360 : rawLon < -180 ? rawLon + 360 : rawLon
+          hoverCallbackRef.current?.({
+            tileIndex: card.tile,
+            label: ORB_TRACK_LABELS[card.tile] ?? 'Curated Track',
+            latDeg,
+            lonDeg,
+          })
+        } else {
+          hoverCallbackRef.current?.(null)
+        }
       }
 
       const ease = 1 - Math.pow(0.0009, dt)
@@ -609,6 +949,12 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
         pitch *= Math.pow(0.22, dt)
       }
 
+      if (!reduceRef.current) {
+        for (const orb of orbitalGroups) {
+          orb.group.rotation.y += orb.speed * dt
+        }
+      }
+
       spinGroup.rotation.set(pitch, yaw, 0)
       updateHover(dt)
       renderer.render(scene, camera)
@@ -628,15 +974,18 @@ export function OrbGalleryStage({ palette, reduceMotion, clearanceRefs, onFirstD
       canvas.removeEventListener('pointerleave', onPointerLeave)
       geo.dispose()
       mat.dispose()
+      for (const g of extraGeos) g.dispose()
+      for (const m of extraMats) m.dispose()
       atlasTex.dispose()
       renderer.dispose()
     }
-  }, [clearanceRefs])
+  }, [clearanceRefs, palette.chorus])
 
   return (
     <canvas
       ref={canvasRef}
-      aria-label="Interactive 3D tilted sphere of music video thumbnails"
+      data-testid="orb-gallery-canvas"
+      aria-label="Interactive 3D orbital globe of curated music videos"
       className="absolute inset-0 block size-full cursor-grab touch-none"
     />
   )

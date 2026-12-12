@@ -167,7 +167,7 @@ export class LyricTimelineSynchronizer {
   syncNow(forceEmit = false) {
     const time = this.getTime()
     const next = this.buildSnapshot(time)
-    const quantizedTime = Math.floor(next.currentTime * 30)
+    const quantizedTime = Math.floor(next.currentTime * 5)
     const key = [
       next.status,
       next.mode,
